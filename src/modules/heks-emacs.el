@@ -61,7 +61,7 @@ between this and the tag before it.")
      :purpose "The documentation that follows the pointer."
      :topics ("i"))
     (:module dev-docstring
-     :purpose "Javadoc, KDoc, Rust, Scheme and Emacs Lisp docstrings and comments, rendered where they are written."
+     :purpose "Bragi: the docstrings and comments this configuration reads, rendered where they are written."
      :topics ())
     (:module dev-formats
      :purpose "Data formats, the JVM languages, and the debugger."

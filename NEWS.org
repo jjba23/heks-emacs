@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** Unreleased
+
+*** Changed
+
+- *The docstring renderer is ~bragi.el~ now.*  =dev-docstring.el= was a module of this configuration, and it is a package of its own: [[https://github.com/jjba23/bragi.el][bragi.el]] has the readers, the faces and the mode, and the module is the ~use-package~ form that asks for it, pinned in ~src/elpaca-lock.eld~ like every other package.  Nothing is lost in the move: Javadoc, KDoc, Rust, Scheme and Emacs Lisp docstrings and comments are read and drawn as before, the prose is italic in every language, and the Emacs Lisp reader is the one v1.45.0 released.  The customizations are ~bragi-languages~, ~bragi-comments~, ~bragi-comment-languages~, ~bragi-max-size~ and ~bragi-cache-size~, and the faces are the ~bragi-*~ ones, so a ~custom-set-faces~ that named a ~heks/docstring-*~ face is renamed with the package.
+
 ** v1.45.0 (2026-11-29)
 
 *** Added
