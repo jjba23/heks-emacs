@@ -13,7 +13,7 @@
   "HEKS-EMACS customization group."
   :group 'tools)
 
-(defconst heks/version "1.44.1"
+(defconst heks/version "1.45.0"
   "The version of this configuration.
 
 It is the number in the release notes' newest section and the tag on the
@@ -61,7 +61,7 @@ between this and the tag before it.")
      :purpose "The documentation that follows the pointer."
      :topics ("i"))
     (:module dev-docstring
-     :purpose "Javadoc, KDoc and Scheme docstrings, rendered where they are written."
+     :purpose "Javadoc, KDoc, Rust, Scheme and Emacs Lisp docstrings and comments, rendered where they are written."
      :topics ())
     (:module dev-formats
      :purpose "Data formats, the JVM languages, and the debugger."
