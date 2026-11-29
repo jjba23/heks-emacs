@@ -860,7 +860,7 @@ already answered."
       (should heks/docstring-mode)))
   (with-temp-buffer
     (emacs-lisp-mode)
-    (should-not heks/docstring-mode)))
+    (should heks/docstring-mode)))
 
 (ert-deftest heks/docstring/a-java-doc-comment-is-drawn-in-place ()
   (skip-unless (heks-ert--markdown-ready-p))
@@ -1056,6 +1056,367 @@ already answered."
     (delete-char 1)
     (heks/docstring--fontify (point-min) (point-max))
     (should (= 0 (heks-ert--docstring-overlays)))))
+
+(ert-deftest heks/docstring/a-rust-run-of-doc-comments-is-one-docstring ()
+  "The lines of a `///' run are one docstring, and `////' is not one."
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (insert (concat "/// Adds two numbers.\n///\n/// More.\n"
+                    "fn add() {}\n\n//! Inner docs.\n//// a plain comment\n"))
+    (let ((ranges (heks/docstring--rust-ranges (point-min) (point-max))))
+      (should (= (length ranges) 2))
+      (should (equal (buffer-substring-no-properties
+                      (car (nth 0 ranges)) (cdr (nth 0 ranges)))
+                     "/// Adds two numbers.\n///\n/// More."))
+      (should (equal (heks/docstring--rust-text
+                      (car (nth 0 ranges)) (cdr (nth 0 ranges)))
+                     "Adds two numbers.\n\nMore."))
+      (should (equal (heks/docstring--rust-text
+                      (car (nth 1 ranges)) (cdr (nth 1 ranges)))
+                     "Inner docs.")))))
+
+(ert-deftest heks/docstring/a-rust-block-doc-comment-loses-its-gutter ()
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (insert "/**\n * Adds two numbers.\n *\n * More.\n */\nfn add() {}\n")
+    (let ((ranges (heks/docstring--rust-ranges (point-min) (point-max))))
+      (should (= (length ranges) 1))
+      (should (equal (heks/docstring--rust-text
+                      (car (car ranges)) (cdr (car ranges)))
+                     "Adds two numbers.\n\nMore.")))))
+
+(ert-deftest heks/docstring/rust-is-read-as-rustdoc-reads-it ()
+  "An example loses its attributes and its hidden lines, a link its brackets."
+  (should (equal (heks/docstring--normalize
+                  (concat "Adds.\n\n# Examples\n\n```rust,no_run\n"
+                          "# let x = 1;\n## let y = 2;\nx + y\n```")
+                  'rust)
+                 (concat "Adds.\n\n# Examples\n\n```rust\n"
+                         "let x = 1;\n# let y = 2;\nx + y\n```")))
+  (should (equal (heks/docstring--normalize "Use [`Vec`] now." 'rust)
+                 "Use `Vec` now."))
+  (should (equal (heks/docstring--normalize
+                  "A [`Display`][std::fmt::Display] impl." 'rust)
+                 "A `Display` impl."))
+  (should (equal (heks/docstring--normalize
+                  "Use [`accept`](`UnixListener::accept`)." 'rust)
+                 "Use `accept`."))
+  ;; A Markdown link is already a link, and stays one.
+  (should (equal (heks/docstring--normalize
+                  "A [`link`](https://example.com/x)." 'rust)
+                 "A [`link`](https://example.com/x)."))
+  ;; HTML is read as HTML in Rust too, as rustdoc writes warnings in it.
+  (should (equal (heks/docstring--normalize
+                  "<div class=\"warning\">\n\nCareful.\n\n</div>" 'rust)
+                 "Careful.")))
+
+(ert-deftest heks/docstring/a-rust-doc-comment-is-drawn-in-place ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (insert (concat "/// Adds two numbers.\n///\n/// # Examples\n///\n"
+                    "/// ```\n/// let x = add(1, 2);\n/// ```\n"
+                    "fn add(a: i32, b: i32) -> i32 { a + b }\n"))
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 1 (heks-ert--docstring-overlays)))
+    (let ((display (overlay-get (cl-find-if
+                                 (lambda (overlay) (overlay-get overlay 'heks-docstring))
+                                 (overlays-in (point-min) (point-max)))
+                                'display)))
+      (should (string-match-p "Adds two numbers" display))
+      (should (string-match-p "Examples" display))
+      (should-not (string-match-p "///" display))
+      (should (eq (get-text-property (string-match "Adds" display) 'face display)
+                  'heks/docstring-prose))
+      (should (eq (get-text-property (string-match "Examples" display) 'face display)
+                  'heks/docstring-heading)))))
+
+(ert-deftest heks/docstring/the-prose-is-italic-in-every-language ()
+  "The prose is a quotation of the code: italic, and not fixed-pitch."
+  (should (eq (face-attribute 'heks/docstring-prose :slant nil t) 'italic))
+  (should-not (equal (face-attribute 'heks/docstring-prose :family nil t)
+                     (face-attribute 'heks/docstring-code :family nil t)))
+  ;; The heading, the code and the marked word do not lean with it.
+  (should-not (eq (face-attribute 'heks/docstring-heading :slant nil t) 'italic))
+  (should-not (eq (face-attribute 'heks/docstring-code :slant nil t) 'italic))
+  (should (eq (face-attribute 'heks/docstring-emphasis :slant nil t) 'italic)))
+
+(ert-deftest heks/docstring/an-inline-tag-may-wrap-and-hold-a-backslash ()
+  "A tag wrapped over two lines, or holding a backslash, is still read."
+  (should (equal (heks/docstring--normalize
+                  "The default {@code Object toString()\n} is used." 'jvm)
+                 "The default `Object toString()` is used."))
+  (should (equal (heks/docstring--normalize
+                  "Namely: {@code \\b \\n \\t \\f \\r}." 'jvm)
+                 "Namely: `\\b \\n \\t \\f \\r`."))
+  (should (equal (heks/docstring--normalize "{@inheritDoc}" 'jvm)
+                 "inherited documentation")))
+
+(ert-deftest heks/docstring/an-html-table-becomes-a-markdown-table ()
+  (let ((markdown (heks/docstring--normalize
+                   (concat "Wraps a line.\n\n<table border=\"1\">\n"
+                           "<caption>Examples</caption>\n<tr>\n"
+                           "<th>input</th>\n<th>result</th>\n</tr>\n<tr>\n"
+                           "<td>null</td>\n<td>0</td>\n</tr>\n</table>")
+                   'jvm)))
+    (should (string-match-p "\\`Wraps a line\\.\n\nExamples\n\n| input | result |"
+                            markdown))
+    (should (string-match-p "^| --- | --- |$" markdown))
+    (should (string-match-p "^| null | 0 |$" markdown))
+    (should-not (string-match-p "<t[dh]\\|<table\\|<caption" markdown))))
+
+(ert-deftest heks/docstring/a-texinfo-item-holds-the-lines-under-it ()
+  "Guile writes `@item' alone and its text on the lines after it."
+  (should (equal (heks/docstring--normalize
+                  (concat "@enumerate 0\n@item\nfirst thing\n"
+                          "@item\nsecond thing\n@end enumerate")
+                  'scheme)
+                 "0. first thing\n1. second thing")))
+
+(ert-deftest heks/docstring/a-texinfo-example-unwraps-its-inline-commands ()
+  "Markdown cannot show emphasis inside a fence, so the command is its text."
+  (should (equal (heks/docstring--normalize
+                  "@example\n(guard (@var{exn}) @var{body})\n@end example"
+                  'scheme)
+                 "```scheme\n(guard (exn) body)\n```")))
+
+(ert-deftest heks/docstring/a-wrapped-texinfo-command-is-read-whole ()
+  (should (equal (heks/docstring--normalize
+                  "A @ref{sxml transform\npre-post-order,,pre-post-order}."
+                  'scheme)
+                 "A “sxml transform pre-post-order”."))
+  (should (equal (heks/docstring--normalize
+                  (concat "@itemize\n@item first\n@end\nitemize")
+                  'scheme)
+                 "- first"))
+  ;; A command whose brace was never closed is closed at the end of its line.
+  (should (equal (heks/docstring--normalize "Pass @code{foo." 'scheme)
+                 "Pass `foo.`")))
+
+(ert-deftest heks/docstring/the-mode-follows-rust-too ()
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (should heks/docstring-mode)))
+
+(ert-deftest heks/docstring/an-elisp-form-keeps-the-docstring-that-opens-it ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert (concat "(defun foo (x)\n  \"Do it.\"\n  x)\n\n"
+                    "(defvar v 1 \"A value.\")\n\n"
+                    "(defvar w \"Only a docstring.\")\n\n"
+                    "(defcustom c 2 \"A setting.\" :type 'integer)\n\n"
+                    "(define-minor-mode m \"A mode.\")\n\n"
+                    "(defun bare () 1)\n"))
+    (let ((ranges (heks/docstring--elisp-ranges (point-min) (point-max))))
+      (should (= 5 (length ranges)))
+      (should (equal (mapcar (lambda (range)
+                               (heks/docstring--elisp-text (car range) (cdr range)))
+                             ranges)
+                     '("Do it." "A value." "Only a docstring." "A setting." "A mode."))))))
+
+(ert-deftest heks/docstring/an-elisp-docstring-is-read-as-a-string ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert "(defun foo ()\n  \"One line.\\n\\nTwo \\\"quoted\\\" lines.\"\n  nil)\n")
+    (let ((range (car (heks/docstring--elisp-ranges (point-min) (point-max)))))
+      (should (equal (heks/docstring--elisp-text (car range) (cdr range))
+                     "One line.\n\nTwo \"quoted\" lines.")))))
+
+(ert-deftest heks/docstring/an-elisp-key-is-shown-as-the-key-it-runs ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert "(defun foo ()\n  \"Go down with \\\\[next-line].\"\n  nil)\n")
+    (let ((range (car (heks/docstring--elisp-ranges (point-min) (point-max)))))
+      (should (string-match-p "Go down with C-n\\."
+                              (heks/docstring--elisp-text (car range) (cdr range)))))))
+
+(ert-deftest heks/docstring/an-elisp-symbol-in-quotes-is-code ()
+  (should (equal (heks/docstring--normalize "\u2018foo\u2019 and `bar'." 'elisp)
+                 "`foo` and `bar`."))
+  ;; An apostrophe is punctuation, not a quote that was opened.
+  (should (equal (heks/docstring--normalize "Don\u2019t do it." 'elisp)
+                 "Don\u2019t do it.")))
+
+(ert-deftest heks/docstring/an-elisp-docstring-is-drawn-in-place ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert "(defun foo ()\n  \"Adds one.\n\nUse `bar'.\"\n  nil)\n")
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 1 (heks-ert--docstring-overlays)))
+    (let ((display (overlay-get (cl-find-if
+                                 (lambda (overlay) (overlay-get overlay 'heks-docstring))
+                                 (overlays-in (point-min) (point-max)))
+                                'display)))
+      (should (string-match-p "Adds one" display))
+      (should (string-match-p "Use bar\\." display))
+      (should-not (string-match-p "\"\|`" display))
+      (should (eq (get-text-property (string-match "Adds" display) 'face display)
+                  'heks/docstring-prose))
+      (should (eq (car-safe (get-text-property (string-match "\\bbar\\b" display)
+                                               'face display))
+                  'heks/docstring-code)))))
+
+(ert-deftest heks/docstring/a-comment-next-to-an-autoload-cookie-is-still-read ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert ";;;###autoload\n;; A note about the thing.\n\n(defun foo () 1)\n")
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 1 (heks-ert--docstring-overlays)))
+    (let ((display (overlay-get (cl-find-if
+                                 (lambda (overlay) (overlay-get overlay 'heks-docstring))
+                                 (overlays-in (point-min) (point-max)))
+                                'display)))
+      (should (string-match-p "A note about the thing" display))
+      (should-not (string-match-p "autoload" display)))))
+
+(ert-deftest heks/docstring/an-elisp-comment-is-prose-not-texinfo ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (insert ";; Set `foo' to (bar) and see.\n(defun foo () 1)\n")
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 1 (heks-ert--docstring-overlays)))
+    (let ((display (overlay-get (cl-find-if
+                                 (lambda (overlay) (overlay-get overlay 'heks-docstring))
+                                 (overlays-in (point-min) (point-max)))
+                                'display)))
+      (should (string-match-p "Set foo to (bar) and see" display))
+      (should (eq (car-safe (get-text-property (string-match "\\bfoo\\b" display)
+                                               'face display))
+                  'heks/docstring-code)))))
+
+(ert-deftest heks/docstring/the-mode-follows-emacs-lisp-too ()
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (should heks/docstring-mode)))
+
+(ert-deftest heks/docstring/a-run-of-line-comments-is-one-rendering ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (java-mode)
+    (insert (concat "class A {\n// Adds two numbers.\n//\n"
+                    "// - one\n// - two\nint x;\n}\n"))
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 1 (heks-ert--docstring-overlays)))
+    (let ((display (overlay-get (cl-find-if
+                                 (lambda (overlay) (overlay-get overlay 'heks-docstring))
+                                 (overlays-in (point-min) (point-max)))
+                                'display)))
+      (should (string-match-p "Adds two numbers" display))
+      (should (string-match-p "one" display))
+      (should-not (string-match-p "//" display))
+      (should (eq (get-text-property (string-match "Adds" display) 'face display)
+                  'heks/docstring-prose)))))
+
+(ert-deftest heks/docstring/a-comment-after-code-is-left-alone ()
+  "Replacing it would take the code on its line with it."
+  (with-temp-buffer
+    (java-mode)
+    (insert "int x = 1; // a note\nint y = 2;\n")
+    (goto-char (point-max))
+    (heks/docstring-mode 1)
+    (heks/docstring--fontify (point-min) (point-max))
+    (should (= 0 (heks-ert--docstring-overlays)))))
+
+(ert-deftest heks/docstring/a-block-comment-is-read-as-markdown ()
+  (with-temp-buffer
+    (java-mode)
+    (insert "/*\n * A block comment.\n *\n * With `code` in it.\n */\n")
+    (should (equal (heks/docstring--comment-text (point-min) (1- (point-max)))
+                   "A block comment.\n\nWith `code` in it."))))
+
+(ert-deftest heks/docstring/a-documentation-comment-is-not-a-plain-one ()
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (insert (concat "// A plain comment.\n\n/// A doc comment.\n"
+                    "//! An inner one.\n\nfn f() {}\n"))
+    (let ((ranges (heks/docstring--comment-ranges (point-min) (point-max))))
+      (should (= 1 (length ranges)))
+      (should (equal (heks/docstring--comment-text (car (car ranges))
+                                                   (cdr (car ranges)))
+                     "A plain comment.")))))
+
+(ert-deftest heks/docstring/a-scheme-comment-is-prose-not-texinfo ()
+  "A `;' comment may say `@' without meaning a Texinfo command."
+  (let ((text (heks/docstring--normalize "A path such as @code{x}." 'comment)))
+    (should (equal text "A path such as @code{x}."))))
+
+(ert-deftest heks/docstring/the-semicolons-of-a-scheme-comment-are-a-heading ()
+  (with-temp-buffer
+    (scheme-mode)
+    (insert ";;; Commentary:\n;;\n;; The prose under it.\n")
+    (should (equal (heks/docstring--comment-text (point-min) (1- (point-max)))
+                   "### Commentary:\n\nThe prose under it."))))
+
+(ert-deftest heks/docstring/a-header-written-in-semicolons-is-not-all-headings ()
+  "Guix writes a whole file header with `;;;', and none of it is a heading."
+  (with-temp-buffer
+    (scheme-mode)
+    (insert (concat ";;; GNU Guix --- Functional package management for GNU\n"
+                    ";;; Copyright \u00a9 2021 Xinglu Chen\n;;;\n"
+                    ";;; This file is part of GNU Guix.\n"))
+    (should (equal (heks/docstring--comment-text (point-min) (1- (point-max)))
+                   (concat "GNU Guix --- Functional package management for GNU\n"
+                           "Copyright \u00a9 2021 Xinglu Chen\n\n"
+                           "This file is part of GNU Guix.")))))
+
+(ert-deftest heks/docstring/comments-can-be-turned-off ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (java-mode)
+    (insert "/** Docs. */\n// A comment.\nint x;\n")
+    (goto-char (point-max))
+    (let ((heks/docstring-comments nil))
+      (heks/docstring-mode 1)
+      (heks/docstring--fontify (point-min) (point-max))
+      (should (= 1 (heks-ert--docstring-overlays))))))
+
+(ert-deftest heks/docstring/a-language-can-be-left-out ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (skip-unless (fboundp 'rust-ts-mode))
+  (with-temp-buffer
+    (rust-ts-mode)
+    (insert "/// Docs.\n// A comment.\nfn f() {}\n")
+    (goto-char (point-max))
+    (let ((heks/docstring-languages '(jvm scheme)))
+      (heks/docstring-mode 1)
+      (heks/docstring--fontify (point-min) (point-max))
+      ;; The comment is still read, the docstring left as source.
+      (should (= 1 (heks-ert--docstring-overlays))))))
+
+(ert-deftest heks/docstring/the-comment-languages-can-be-chosen ()
+  (skip-unless (heks-ert--markdown-ready-p))
+  (with-temp-buffer
+    (java-mode)
+    (insert "/** Docs. */\n// A comment.\nint x;\n")
+    (goto-char (point-max))
+    (let ((heks/docstring-comment-languages '(scheme)))
+      (heks/docstring-mode 1)
+      (heks/docstring--fontify (point-min) (point-max))
+      (should (= 1 (heks-ert--docstring-overlays))))))
+
+(ert-deftest heks/docstring/a-literal-angle-bracket-is-not-an-html-tag ()
+  "`<proc.h>' names a header, and `<p>' is still a paragraph."
+  (should (equal (heks/docstring--normalize "<proc.h>" 'jvm) "<proc.h>"))
+  (should (equal (heks/docstring--normalize "<p>One.</p><p>Two.</p>" 'jvm)
+                 "One.\n\nTwo.")))
 
 ;;
 ;; ====== The JVM build tools ======
