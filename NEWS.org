@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** Unreleased
+
+*** Changed
+
+- *~bragi~ is pinned at 1.0.1.*  The docstring renderer's patch release brings the lint target that runs what an archive runs -- package-lint beside a strict checkdoc, with the archive contents fetched once and cached -- and the package is clean under both.  Nothing in the rendering changed; this is the pin, and `maak lock' passes with it.
+
 ** v1.46.0 (2026-11-29)
 
 *** Changed
