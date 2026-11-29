@@ -4,7 +4,7 @@
 #+email: jjbigorra@gmail.com
 #+options: toc:nil
 
-[[https://jointhefreeworld.org/ggg/dist/gnu-emacs.svg]] [[https://jointhefreeworld.org/ggg/dist/maak.svg]] [[https://img.shields.io/badge/license-MIT-blue.svg]]
+[[./badges/gnu-emacs.svg]] [[./badges/maak.svg]] [[./badges/license-mit.svg]]
 
 #+attr_html: :width 160 :alt heks-emacs logo
 [[file:logo.svg]]
