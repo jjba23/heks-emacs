@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.47.2 (2026-11-30)
+
+*** Changed
+
+- *The badges are the crystal-glass set of ggg 2.4.0.*  Every badge of ggg's main set is now a plate lit from behind, rounded into a capsule and rimmed with a bright hairline, so the two copies in =badges/= come from that set.  Nothing else changed: a version bump that names the refresh in the changelog, with no runtime code behind it.
+
 ** v1.47.1 (2026-11-30)
 
 *** Changed
