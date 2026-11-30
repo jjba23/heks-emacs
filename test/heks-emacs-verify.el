@@ -928,6 +928,33 @@ the first of the two either way."
   (heks-verify--check "and not to format either, which shfmt does here"
                       (plist-get (plist-get shell :shfmt) :path) ""))
 
+;;;
+;;; A Rust file and the server that reads it
+;;;
+
+;; A `.rs' file does not come up in `rust-mode' on an Emacs that has the
+;; Rust grammar: the mode is remapped to `rust-ts-mode' by
+;; `treesit-major-mode-remap-alist', so a hook on `rust-mode' alone is a
+;; hook the file never runs, and the crate is served by nothing.
+(heks-verify--section "a Rust file gets its language server")
+(heks-verify--check "rust-ts-mode asks for a language server"
+                    (and (boundp 'rust-ts-mode-hook)
+                         (memq 'heks/eglot-ensure (symbol-value 'rust-ts-mode-hook))
+                         t))
+(heks-verify--check "and so does rust-mode, where there is no remap"
+                    (and (boundp 'rust-mode-hook)
+                         (memq 'heks/eglot-ensure (symbol-value 'rust-mode-hook))
+                         t))
+(heks-verify--check "the server either of them asks for is rust-analyzer"
+                    (equal (cdr (seq-find
+                                 (lambda (entry)
+                                   (let ((modes (if (listp (car entry))
+                                                    (car entry)
+                                                  (list (car entry)))))
+                                     (memq 'rust-ts-mode modes)))
+                                 eglot-server-programs))
+                           '("rust-analyzer")))
+
 ;; And the other half of that, which is what would leave a buffer checked by
 ;; nothing: Eglot makes its own backend the only Flymake one for as long as
 ;; it manages a buffer -- it saves `flymake-diagnostic-functions' and

@@ -52,6 +52,10 @@
          (python-mode . heks/eglot-ensure)
          (python-ts-mode . heks/eglot-ensure)
          (rust-mode . heks/eglot-ensure)
+         ;; A `.rs' file comes up in `rust-ts-mode' where the Rust grammar
+         ;; is built, because `rust-mode' is remapped to it -- so the hook
+         ;; above is a hook that file never runs.
+         (rust-ts-mode . heks/eglot-ensure)
          (elixir-ts-mode . heks/eglot-ensure)
          (html-mode . heks/eglot-ensure)
          (c-mode . heks/eglot-ensure)

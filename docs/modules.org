@@ -200,6 +200,8 @@ A shell script gets ~bash-language-server~, in both of the modes one opens in (~
 
 It also contains specific integration workarounds for Metals and the Kotlin language server.
 
+A Rust file comes up in ~rust-ts-mode~ on this Emacs, because ~rust-mode~ is remapped to it when the Rust grammar is built -- so both modes are on ~heks/eglot-ensure~, and a hook on the legacy mode alone is a hook the file never runs. The server they ask for is ~rust-analyzer~.
+
 ** =common-lisp.el=
 Configures Common Lisp development through SLY and SBCL, providing an interactive Common Lisp REPL environment.
 
