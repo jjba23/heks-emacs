@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.50.0 (2026-11-30)
+
+*** Changed
+
+- ~bragi~ is pinned at ~v1.6.0~, ~9b05557~, and reads four more languages. Four releases from ~v1.2.2~, ~ebbbdbe~: the Python reader, which draws a module, class or function docstring in the style its project writes it in -- reST with the =:param x:=, =:type x:= and =:returns:= fields Sphinx reads, or the Google and NumPy styles, where a section is a title with the names it holds under it -- and fences a doctest as the session with the interpreter it is; the JSDoc reader, so a ~/** ... */~ comment in a JavaScript or TypeScript buffer is drawn the way JSDoc is read; the comments of a YAML, Nix, shell or Dockerfile file, which hold no docstring and so have their ~#~ runs (and a Nix ~/* ... */~) read as the prose they are, with the shebang and the coding cookie left as source; and, in this release, the modes the mode turns itself on in as a customization of its own, ~bragi-mode-hooks~, beside the three groups its customizations and its faces are now shown in -- ~bragi-reading~, ~bragi-modes~ and ~bragi-faces~ under ~bragi~. A ~#~ that a YAML literal block or a shell here-document writes is the text of a string, so it stays source even in the tree-sitter modes: a buffer a parser reads is asked its parse tree before a mark is believed to be a comment. Nothing this configuration drew before changed, and nothing in it had to change for the new readers -- bragi turns itself on in those modes, the faces it inherits keep the prose italic and the code monospaced, and ~docs/modules.org~ says what is read now. ~heks/version~ is written by the release ritual from this release on, so ~heks/about~ cannot name the release before the one it is running; ~maak check~ passes on the pin: 469 tests, 30 palettes and their 630 contrast checks, and the golden pages unchanged.
+
 ** v1.49.0 (2026-11-30)
 
 *** Added
