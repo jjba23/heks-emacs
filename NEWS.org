@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.48.0 (2026-11-30)
+
+*** Added
+
+- *One task moves every package, and writes what it installed into the lock.*  ~maak packages-update~ is the bump: Elpaca's own update -- fetch, ~git merge --ff-only~, rebuild -- over every package the configuration asks for, with the installed lock moved aside for the run and put back after it, whether it succeeded or not, and the refs it installed then written into ~src/elpaca-lock.eld~ by the task that already writes that file.  The lock is what had to move, because the lock is what stops an update: every recipe in it carries a ~:ref~, a recipe with a ~:ref~ is a *pinned* recipe, and ~elpaca-update-all~ skips a pinned package rather than updating it -- so writing the lock again from a machine that was never updated records the commits that were already there.  Two states turn that update into a quiet success that moved nothing, and `test/heks-emacs-packages.el' refuses to fetch while it finds either: a recipe still pinned (the lock was not moved aside) and a source on a detached HEAD (the merge step needs a branch to fast-forward, so a package installed from a pinned ref fails its merge and keeps the commit it has -- ~bragi~ and ~forge~ were in exactly that state).  The message names the ~git -C ... checkout -B~ that fixes the second.  ~HEKS_PACKAGES_DRY=1~ asks those two questions and stops, which is how the guards are checked without paying for an update.
+
+*** Changed
+
+- *The package set is at the latest commit of every package.*  Twenty-three of the 138 packages in the lock moved: ~bragi~, ~dagboek~, ~diff-hl~, ~docker~, ~eca~, ~ef-themes~, ~eglot-java~, ~ghostel~, ~gptel~, ~gruvbox-theme~, ~haskell-mode~, ~kirigami~, ~magit~, ~nerd-icons~, ~nerd-icons-completion~, ~orderless~, ~orpheus~, ~osm~, ~sift~, ~super-save~, ~transient~, ~veritas~ and ~vertico~.  ~bragi~ is the large one and it is a reorganisation rather than a patch: from ~2e958a9~, four commits back, to ~2cc5a3e~, which is one file per thing bragi reads -- ~bragi-core.el~, ~bragi-python.el~, ~bragi-texinfo.el~ and the rest beside ~bragi.el~ -- where the old build was the single file and could not load ~bragi-core~ until it was rebuilt.  Nothing in the configuration had to change for any of the twenty-three, which is what ~maak check~ passing on the moved set says: the docstring overlay renders, the palettes still hold their contrast, and the ERT suite is green.
+
 ** v1.47.2 (2026-11-30)
 
 *** Changed
