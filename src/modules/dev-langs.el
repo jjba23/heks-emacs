@@ -81,6 +81,25 @@
     (yaml-mode)))
 (add-to-list 'major-mode-remap-alist '(yaml-mode . heks/yaml-ts-mode))
 
+;;
+;; ====== Package recipes: a Void template and an RPM spec ======
+;;
+
+;; The name is the whole of what these files are, and Emacs's own answer for
+;; one of them is wrong: it maps `*.spec' to `sh-mode' for Ruby's sake, and a
+;; spec is not a script -- the shell it holds is what a `%build' or
+;; `%install' section runs.  `rpm-spec-mode' reads the headers, the
+;; sections and the dependencies.
+(use-package rpm-spec-mode :ensure t)
+
+(add-to-list 'auto-mode-alist '("\\.spec\\'" . rpm-spec-mode))
+
+;; A Void template has no extension and no shebang -- `xbps-src' sources it
+;; -- so it is a shell script exactly where one lives.  An OBS `_service'
+;; file is the XML that names a package's sources.
+(add-to-list 'auto-mode-alist '("/srcpkgs/[^/]+/template\\'" . sh-mode))
+(add-to-list 'auto-mode-alist '("/_service\\'" . nxml-mode))
+
 (provide 'heks/dev-langs)
 
 ;;; dev-langs.el ends here

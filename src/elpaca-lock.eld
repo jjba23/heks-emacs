@@ -1222,6 +1222,22 @@
 		     :main "rose-pine-color-theme.el" :type git
 		     :protocol https :inherit t :depth treeless :ref
 		     "adcf6f8fe719884f7e32acb9130bdbcaccd6c4c9"))
+ (rpm-spec-mode :source "elpaca-menu-lock-file" :recipe
+		(:package "rpm-spec-mode" :fetcher github :repo
+			  "Thaodan/rpm-spec-mode" :files
+			  ("*.el" "*.el.in" "dir" "*.info" "*.texi"
+			   "*.texinfo" "doc/dir" "doc/*.info"
+			   "doc/*.texi" "doc/*.texinfo" "lisp/*.el"
+			   "docs/dir" "docs/*.info" "docs/*.texi"
+			   "docs/*.texinfo"
+			   (:exclude ".dir-locals.el" "test.el"
+				     "tests.el" "*-test.el"
+				     "*-tests.el" "LICENSE" "README*"
+				     "*-pkg.el"))
+			  :source "MELPA" :id rpm-spec-mode :type git
+			  :protocol https :inherit t :depth treeless
+			  :ref
+			  "5d7292d1f4123ad896469deed4ead2998a9bd463"))
  (rust-mode :source "elpaca-menu-lock-file" :recipe
 	    (:package "rust-mode" :repo "rust-lang/rust-mode" :fetcher
 		      github :files

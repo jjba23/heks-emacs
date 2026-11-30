@@ -5130,6 +5130,41 @@ the indented one `,traps' lists it with."
       (should-not (heks/rust-adapter)))))
 
 ;;
+;; ====== Which mode a file opens in, by the name it carries ======
+;;
+
+(defun heks-ert--mode-for (name)
+  "Return the major mode `auto-mode-alist' gives the file NAME."
+  (cdr (seq-find (lambda (entry)
+                   (and (stringp (car entry))
+                        (string-match-p (car entry) name)))
+                 auto-mode-alist)))
+
+(ert-deftest heks/modes/a-package-recipe-opens-in-the-mode-that-reads-it ()
+  "Void's templates and RPM's two files open in the mode each one is.
+
+Emacs itself maps `*.spec' to `sh-mode' for Ruby's sake, which is the wrong
+language for an RPM spec: the shell a spec holds is what a `%build' or a
+`%install' section runs, and the headers and sections around it are not
+shell at all.
+
+A Void template has no extension and no shebang -- `xbps-src' sources it --
+so `sh-mode' is right for it exactly where one lives, under `srcpkgs/'.  An
+OBS `_service' file is the XML that names a package's sources."
+  ;; an RPM spec
+  (should (eq (heks-ert--mode-for "/home/me/packages/heks-emacs.spec")
+              'rpm-spec-mode))
+  ;; a Void template, in the place xbps-src reads one
+  (should (eq (heks-ert--mode-for "/home/me/void-packages/srcpkgs/heks-emacs/template")
+              'sh-mode))
+  ;; an OBS service file
+  (should (eq (heks-ert--mode-for "/home/me/home:me/heks-emacs/_service")
+              'nxml-mode))
+  ;; a file that only happens to be called `template' is not a shell script
+  (should-not (eq (heks-ert--mode-for "/home/me/project/templates/heks/template")
+                  'sh-mode)))
+
+;;
 ;; ====== The project's own tasks: dev, test, fmt, repl ======
 ;;
 
