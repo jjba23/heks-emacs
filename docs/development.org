@@ -18,6 +18,7 @@ maak doctor         # the programs the modules expect, against docs/installation
 maak doctor-update  # write that table into the manual
 maak lock           # the package set has a lock, and every package is in it
 maak lock-update    # write src/elpaca-lock.eld from the installed packages
+maak packages-update # update every package, then write the lock
 maak render         # check the Markdown renderer on its own
 maak contrast       # no face goes invisible in the palettes that are installed
 maak test           # the configuration's own ERT suite
@@ -29,12 +30,15 @@ maak verify         # install, load it all in a batch Emacs, assert the invarian
 maak check          # lint, keys, modules, doctor, lock, render, contrast, test, golden, verify
 #+end_src
 
-The one task that is not a check is ~maak emacs-update~: it pulls the Emacs
-this configuration is developed in, rebuilds it and installs it, and
-[[file:emacs.org][docs/emacs.org]] is where the flags, the reason for each one and the failure
-they exist to prevent are written down.  ~maak themes~ is a report as well:
-it writes =reports/themes.html=, the sample document rendered in every palette
-the machine has, so that choosing one is a comparison rather than a sequence of
+The tasks that are not checks are the ones that write.  ~maak emacs-update~
+pulls the Emacs this configuration is developed in, rebuilds it and installs
+it, and [[file:emacs.org][docs/emacs.org]] is where the flags, the reason for each one and the
+failure they exist to prevent are written down.  ~maak packages-update~ moves
+every package to its latest commit and writes the refs it installed into the
+lock -- see [[*The package lock][the package lock]] for why that is not ~maak
+lock-update~ alone.  ~maak themes~ is a report as well: it writes
+=reports/themes.html=, the sample document rendered in every palette the
+machine has, so that choosing one is a comparison rather than a sequence of
 ~load-theme~ calls.
 
 Run ~maak check~ before you send a patch. If a golden page changes because you
@@ -69,6 +73,20 @@ differs without anything being wrong.  What a bump looks like is
 lock file is for -- and that diff is what a review reads.  The bootstrap,
 ~elpaca~ and ~elpaca-use-package~, is not in it: those are read before the
 lock is, so their recipes in ~init.el~ are their pin.
+
+A bump is ~maak packages-update~, and not ~maak lock-update~ on its own.  Every
+recipe in the lock carries a ~:ref~, a recipe with a ~:ref~ is a *pinned*
+recipe, and Elpaca skips a pinned package rather than updating it: writing the
+lock again from a machine that was never updated records the commits that were
+already there.  So the task moves the installed lock aside, runs Elpaca's own
+update over every package the configuration asks for -- fetch, ~git merge
+--ff-only~, rebuild -- puts the lock back whether the run succeeded or not, and
+writes the refs it installed.  It refuses to fetch while a recipe is still
+pinned, or while a source sits on a detached HEAD: the merge needs a branch to
+fast-forward, so a package installed from a pin fails its merge and keeps the
+commit it has, which the message names along with the ~git -C ... checkout -B~
+that fixes it.  ~HEKS_PACKAGES_DRY=1~ asks those two questions and stops, and
+is how the guards are checked without paying for the update.
 
 The tests need nothing installed: the modules are loaded from ~src~ by name with
 ~use-package~ stubbed out, so what is tested is the code rather than whether a

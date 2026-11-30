@@ -128,6 +128,34 @@ machine installs."
   (run (list "emacs" "-Q" "--batch" "-l" "test/heks-emacs-lock.el")
        #:env '("HEKS_LOCK_WRITE=1")))
 
+(define (packages-update)
+  "Move every package to its latest commit, then write the new refs into the lock.
+
+A normal Elpaca update -- fetch, merge `--ff-only', rebuild -- with one thing
+taken out of the way first, and it is the lock itself: every recipe in it
+carries a `:ref', a recipe with a `:ref' is a pinned recipe, and
+`elpaca-update-all' skips a pinned package rather than updating it.  So the
+installed lock is moved aside for the run and put back after it, whether the
+run succeeded or not, so a failed update leaves the machine as it found it.
+
+`test/heks-emacs-packages.el' refuses to fetch while a recipe is still pinned
+or a source sits on a detached HEAD -- the second is how a package installed
+from a pinned ref fails its merge and keeps the commit it has -- and it reports
+every package whose status is not `finished'.  What the update did is
+`git diff src/elpaca-lock.eld', written by `lock-update' at the end: one commit
+per package, which is the reviewable shape a lock file is for.  Read it, run
+`maak check', and commit the two together."
+  (let* ((lock (string-append emacs-config-install-dir "elpaca-lock.eld"))
+         (aside (string-append lock ".aside")))
+    (when (file-exists? lock) (mv lock aside))
+    (dynamic-wind
+      (lambda () #t)
+      (lambda ()
+        (run (list "emacs" "-Q" "--batch" "-l" "test/heks-emacs-packages.el")))
+      (lambda ()
+        (when (file-exists? aside) (mv aside lock))))
+    (lock-update)))
+
 (define (modules)
   "Check the module declarations against the modules and the keys.
 
