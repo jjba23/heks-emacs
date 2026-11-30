@@ -6,10 +6,11 @@
 ;;; Commentary:
 
 ;; A docstring is documentation, and this configuration reads it as such:
-;; in a Java, Kotlin, Rust, Scheme or Emacs Lisp buffer, the docstring -- or
-;; the comment beside it -- is drawn where it is written.  What is drawn is
-;; an overlay, so what an edit sees and what saving writes is still the
-;; source.
+;; in a Java, Kotlin, Rust, JavaScript, TypeScript, Python, Scheme or Emacs
+;; Lisp buffer, the docstring -- or the comment beside it -- is drawn where it
+;; is written, and so is a comment in a YAML, Nix, shell or Dockerfile file,
+;; which hold no docstring to draw.  What is drawn is an overlay, so what an
+;; edit sees and what saving writes is still the source.
 ;;
 ;; The renderer is `bragi.el', a package of its own
 ;; (https://github.com/jjba23/bragi.el).  It was this module: the Javadoc,
