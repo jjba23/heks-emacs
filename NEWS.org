@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.47.0 (2026-11-30)
+
+*** Added
+
+- *A package recipe opens in the mode it is written in.*  An RPM spec -- any ~*.spec~ file -- opens in ~rpm-spec-mode~ rather than in the ~sh-mode~ Emacs maps it to for Ruby's sake: the shell a spec holds is what a ~%build~ or ~%install~ section runs, and the headers, the sections and the dependencies around it are not shell, so a file that is read to be edited is read by a mode that knows the difference.  An OBS source-service file -- ~_service~, extensionless, the XML that names a package's sources -- opens as the XML it is.  A Void template is a shell script by another name: a file called ~template~ under ~srcpkgs/~, with no extension and no shebang because ~xbps-src~ sources it, opens in shell mode, so shellcheck checks it and shfmt formats it like any other script -- and a file that only happens to be called ~template~ is left alone.  ~rpm-spec-mode~ is a package of its own, pinned in ~src/elpaca-lock.eld~ like every other; the other two associations are three lines of ~dev-langs.el~.
+
+*** Fixed
+
+- *A Rust buffer gets its language server.*  ~rust-mode~ is remapped to ~rust-ts-mode~ on an Emacs that has the Rust grammar, so a ~.rs~ file came up in a mode whose hook nothing was on and the crate was served by nothing at all.  Both modes now ask for ~rust-analyzer~ through ~heks/eglot-ensure~, which is the switch every other language here uses.
+
 ** v1.46.1 (2026-11-29)
 
 *** Changed
