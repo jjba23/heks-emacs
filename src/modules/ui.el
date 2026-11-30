@@ -151,6 +151,26 @@ face that cannot be set."
                  :height 0.7
                  :font heks/font-sans))
 
+(defun heks/set-line-number-faces ()
+  "Draw the line numbers a step under the body text, in the mono family.
+
+`display-line-numbers-mode' paints them with the `line-number' face, whose
+colour is the palette's own shadow colour: subtle by construction, and held
+to being readable by `maak contrast' like every other quiet face.  What is
+set here is the size and the family -- one step under the body text, so the
+numbers are an aid to orientation rather than a column competing with the
+code, and in the mono family so they line up with the buffer's indentation.
+
+It is a face of the base set, so it is applied again on a theme change and on
+a new text scale, where a palette would otherwise have the last word."
+  (heks/set-face 'line-number
+                 :font heks/font-mono
+                 :height 0.8)
+  (heks/set-face 'line-number-current-line
+                 :font heks/font-mono
+                 :height 0.8
+                 :weight 'bold))
+
 (defun heks/set-face (face &rest attributes)
   "Set ATTRIBUTES on FACE, but only when FACE actually exists.
 
@@ -711,6 +731,8 @@ prose, Org, Markdown and ECA keep their proportions at any scale."
 
   (set-mode-line-faces)
 
+  (heks/set-line-number-faces)
+
   (ignore-errors
     (set-face-attribute 'font-lock-comment-face nil
                         :italic t)
@@ -956,6 +978,19 @@ reflected in the UI."
 (heks/set-readable-faces)
 (add-hook 'enable-theme-functions #'heks/set-readable-faces 10)
 (add-hook 'after-make-frame-functions #'heks/set-readable-faces 10)
+
+;; ====== Line numbers, where code is written ======
+;;
+;; `prog-mode-hook' rather than `global-display-line-numbers-mode': a note, a
+;; mail, a shell and a directory listing are read by what they say, and a
+;; column of numbers they make no use of is width the text does not get.
+;; `prog-mode-hook' is the hook every source code mode runs, including the
+;; ones this configuration adds for a language.
+(defun heks/line-numbers-in-code ()
+  "Show the line numbers of this buffer, which is one source code is written in."
+  (display-line-numbers-mode 1))
+
+(add-hook 'prog-mode-hook #'heks/line-numbers-in-code)
 
 (use-package svg-lib
   :ensure (:host github :repo "rougier/svg-lib" :branch "master"))

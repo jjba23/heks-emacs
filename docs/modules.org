@@ -91,7 +91,7 @@ written by, made checkable.
 | =sift.el= | sift: the formatter and the linter of the three Lisps. | ~g~ |
 | =snippets.el= | Tempel's snippets, and the Scheme ones written for this configuration. | ~s~ |
 | =theme.el= | The palettes, and the gallery that compares them. | ~r~ |
-| =ui.el= | The look of it: faces, separators, the readable faces, text scale and padding. | ~f~, ~t~ |
+| =ui.el= | The look of it: faces, line numbers, separators, the readable faces, text scale and padding. | ~f~, ~t~ |
 | =veritas.el= | The Veritas test runner, from a Scheme buffer. | ~g~ |
 # END heks-modules
 

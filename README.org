@@ -102,6 +102,13 @@ Two stills from the same GIF recording:
   face specs, holds the body text to WCAG AA and the separators to a visible
   line, repairs the faces a palette paints the colour of its own background, and
   ~maak themes~ renders one sample in every palette as a single page to compare.
+- *Line numbers where code is written, and nowhere else.* They arrive in every
+  ~prog-mode~ buffer — one step under the body text, in the same mono family,
+  in the palette's own shadow colour — so a source file is read by line without
+  the numbers becoming a column of their own, and the line being edited is the
+  same size in bold. A note, a mail, a shell and a directory listing keep the
+  width: this is ~prog-mode-hook~, not
+  ~global-display-line-numbers-mode~.
 - *An Eshell worth living in:* a
   [[https://www.gnu.org/software/emacs/manual/html_node/eshell/][prompt]] with
   user, host, path and Git branch, aliases for the things you actually type, and

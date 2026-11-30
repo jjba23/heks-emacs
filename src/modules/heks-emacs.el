@@ -199,7 +199,7 @@ between this and the tag before it.")
      :purpose "The palettes, and the gallery that compares them."
      :topics ("r"))
     (:module ui
-     :purpose "The look of it: faces, separators, the readable faces, text scale and padding."
+     :purpose "The look of it: faces, line numbers, separators, the readable faces, text scale and padding."
      :topics ("f" "t"))
     (:module veritas
      :purpose "The Veritas test runner, from a Scheme buffer."

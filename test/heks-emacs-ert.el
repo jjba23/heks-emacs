@@ -2244,6 +2244,35 @@ inside `heks/font-available-p'."
       (should (string-match-p "Could not set default" warning)))))
 
 ;;
+;; ====== Line numbers ======
+;;
+
+(ert-deftest heks/ui/a-programming-buffer-shows-its-line-numbers ()
+  "A source file is read by line, so every `prog-mode' buffer numbers them."
+  (with-temp-buffer
+    (emacs-lisp-mode)
+    (should display-line-numbers)))
+
+(ert-deftest heks/ui/a-buffer-that-is-not-source-keeps-its-width ()
+  "A note, a mail and a shell are read by what they say, not by line number."
+  (with-temp-buffer
+    (text-mode)
+    (should-not display-line-numbers)))
+
+(ert-deftest heks/ui/the-numbers-are-a-quiet-column ()
+  "One step under the body text and in the mono family, so digits line up."
+  (let (seen)
+    (cl-letf (((symbol-function 'set-face-attribute)
+               (lambda (face _frame &rest attributes)
+                 (push (cons face attributes) seen))))
+      (heks/set-line-number-faces))
+    (dolist (face '(line-number line-number-current-line))
+      (let ((attributes (cdr (assq face seen))))
+        (should (equal (plist-get attributes :height) 0.8))
+        (should (equal (format "%s" (font-get (plist-get attributes :font) :family))
+                       heks/font-mono))))))
+
+;;
 ;; ====== Which AI account this session is for ======
 ;;
 
