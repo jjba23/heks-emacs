@@ -9,15 +9,23 @@
 #+attr_html: :width 160 :alt heks-emacs logo
 [[file:logo.svg]]
 
-*Emacs configuration of the warlock*: a modular, delightful, reproducible Emacs
-setup built with Emacs Lisp and [[https://github.com/progfolio/elpaca][Elpaca]], for GNU/Linux and macOS — many
-languages, many palettes, one coherent place to work.
+*Emacs configuration of the warlock*: a Lisp program that is also a place to
+work — a modular, delightful, reproducible
+[[https://www.gnu.org/software/emacs/][GNU Emacs]] setup written in
+[[https://www.gnu.org/software/emacs/manual/html_node/elisp/][Emacs Lisp]], with
+its tasks and its checks in [[https://www.gnu.org/software/guile/][Guile]],
+installed by [[https://github.com/progfolio/elpaca][Elpaca]], for GNU/Linux and
+macOS. Many languages, many palettes, one coherent place to work — and Lisp
+underneath all of it.
 
 You could see heks-emacs as my temple to computing, almost an operating system
 unto itself: a configuration that is not a list of packages with opinions glued
 to it, but a place where notes, code, mail, music and the shell are the same
 kind of thing, and where every part of it can be read and changed by the person
-using it.
+using it. That is possible because the whole of it is Lisp: the modules, the
+renderers, the key tables, the checks, the tasks that install and release it and
+the pages the configuration generates for its own manual are programs in a
+language you read a form at a time and change while it runs.
 
 [[file:docs/images/heks-emacs.gif]]
 
@@ -39,13 +47,15 @@ Two stills from the same GIF recording:
 
 ** Five seconds on what this is
 
-- *What it is* — a complete, modular Emacs configuration: not a package you
-  install, a place you move into.
+- *What it is* — a complete, modular Emacs configuration written in
+  [[https://www.gnu.org/software/emacs/manual/html_node/elisp/][Emacs Lisp]]: not a
+  package you install, a place you move into, and every file of it a program you
+  can read.
 - *Who it is for* — people who want a working development environment on day
   one, and a configuration they can still read and change on day three hundred.
 - *What makes it different* — every key lives under ~C-c~ with a grammar, every
   module owns one topic, and the documentation is generated from the code rather
-  than written about it.
+  than written about it — by Lisp, from tables that Lisp also checks.
 - *What it costs you* — one command, a couple of restarts while the packages
   resolve, and nothing else.
 - *What it needs* — GNU/Linux or macOS and GNU Emacs (I run the ~master~ branch:
@@ -53,45 +63,73 @@ Two stills from the same GIF recording:
 
 ** What you get
 
+- *Lisp all the way down.* Every module is one Elisp file with the argument for
+  its decisions in the comment above them; the key scheme is a table, and the
+  keybindings reference, the module table and the doctor's list are written by
+  programs from those tables; the checks are Lisp programs run in a batch Emacs;
+  and the tasks that install, test and release the whole thing are
+  [[https://www.gnu.org/software/guile/][Guile]]. Nothing here is a setting you
+  cannot read and change.
 - *~C-c~ is a language, not a grab bag.* A letter for the topic, a letter for
   the action; ~f~ formats, ~t~ tests, ~g~ goes to a definition, and that meaning
-  holds under every topic. ~which-key~ explains each key in the words of its
-  topic while you are still learning it.
-- *Notes, tasks, contacts and bookmarks as plain files.* One Org file per note,
-  no database, generated index pages, an agenda, a graph, and an importer that
-  turns the Markdown you already wrote into a note.
-- *A development setup that goes deep:* Guile and Guix (with Geiser as the code
-  intelligence, no language server needed), Common Lisp with SLY and SBCL,
-  Scala, Haskell, Kotlin, Rust, Go, Elixir, Python, Nix, JavaScript/TypeScript,
-  shell, Terraform, SQL, and more — with Eglot, Flymake, Tree-sitter and
-  formatters that agree with each other instead of reporting every line twice.
-- *32+ palettes*, from Modus and the Ef collection to Catppuccin, Gruvbox,
-  Kanagawa and Doom, with separators, faces and prose sizes derived from the
-  theme so that nothing goes invisible when you switch -- which ~maak contrast~
-  checks: it reads every installed palette's own face specs, holds the body
-  text to WCAG AA and the separators to a visible line, repairs the faces a
-  palette paints the colour of its own background, and ~maak themes~ renders
-  one sample in every palette as a single page to compare.
-- *An Eshell worth living in:* a prompt with user, host, path and Git branch,
-  aliases for the things you actually type, and project shells opened next to
-  the code they belong to.
-- *The rest of a working day:* Gnus for mail and news, Circe for IRC, a map to
-  look at, a fretboard to look up a chord on, and a pile of small commands that
-  keep a five-second annoyance from being a five-second annoyance every day.
-- *Read and present from Emacs:* ~C-c r p~ previews a Markdown file, an Org
-  note, an OpenAPI specification or a plain text file as a themed HTML page with
-  no network, and ~C-c r P~ turns the same document into a deck.
+  holds under every topic.
+  [[https://github.com/justbur/emacs-which-key][which-key]] explains each key in
+  the words of its topic while you are still learning it.
+- *Notes, tasks, contacts and bookmarks as plain files.* One
+  [[https://orgmode.org/][Org]] file per note, no database, generated index pages,
+  an agenda, a graph, and an importer that turns the Markdown you already wrote
+  into a note.
+- *A development setup that goes deep:*
+  [[https://www.gnu.org/software/guile/][Guile]] and
+  [[https://guix.gnu.org/][Guix]] (with
+  [[https://github.com/geiser/geiser][Geiser]] as the code intelligence, no
+  language server needed), Common Lisp with [[https://github.com/joaotavora/sly][SLY]]
+  and [[https://www.sbcl.org/][SBCL]], Scala, Haskell, Kotlin, Rust, Go, Elixir,
+  Python, Nix, JavaScript/TypeScript, shell, Terraform, SQL, and more — with
+  [[https://github.com/joaotavora/eglot][Eglot]],
+  [[https://www.gnu.org/software/emacs/manual/html_node/flymake/][Flymake]],
+  [[https://tree-sitter.github.io/tree-sitter/][Tree-sitter]] and formatters
+  that agree with each other instead of reporting every line twice.
+- *32+ palettes*, from
+  [[https://protesilaos.com/emacs/modus-themes][Modus]] and the
+  [[https://protesilaos.com/emacs/ef-themes][Ef collection]] to
+  [[https://github.com/catppuccin/emacs][Catppuccin]],
+  [[https://github.com/greduan/emacs-theme-gruvbox][Gruvbox]],
+  [[https://github.com/arouene/emacs-kanagawa-theme][Kanagawa]] and
+  [[https://github.com/doomemacs/themes][Doom]], with separators, faces and
+  prose sizes derived from the theme so that nothing goes invisible when you
+  switch -- which ~maak contrast~ checks: it reads every installed palette's own
+  face specs, holds the body text to WCAG AA and the separators to a visible
+  line, repairs the faces a palette paints the colour of its own background, and
+  ~maak themes~ renders one sample in every palette as a single page to compare.
+- *An Eshell worth living in:* a
+  [[https://www.gnu.org/software/emacs/manual/html_node/eshell/][prompt]] with
+  user, host, path and Git branch, aliases for the things you actually type, and
+  project shells opened next to the code they belong to.
+- *The rest of a working day:* [[https://www.gnu.org/software/emacs/manual/html_node/gnus/][Gnus]]
+  for mail and news, [[https://github.com/emacs-circe/circe][Circe]] for IRC, a
+  map to look at, a fretboard to look up a chord on, and a pile of small
+  commands that keep a five-second annoyance from being a five-second annoyance
+  every day.
+- *Read and present from Emacs:* ~C-c r p~ previews a
+  [[https://jblevins.org/projects/markdown-mode/][Markdown]] file, an Org note,
+  an [[https://www.openapis.org/][OpenAPI]] specification or a plain text file
+  as a themed HTML page with no network, and ~C-c r P~ turns the same document
+  into a deck.
 - *Debugging that knows the language:* Guile and Artanis in Geiser's REPL and
-  debugger, C and GTK 4 under gdb with GTK's warnings fatal and the GTK
-  inspector one key away, and Kotlin, Java or Spring Boot under the JVM
-  debugger -- all with the same ~C-c b~ session keys.
+  debugger, C and
+  [[https://www.gtk.org/][GTK 4]] under [[https://sourceware.org/gdb/][gdb]] with
+  GTK's warnings fatal and the GTK inspector one key away, and Kotlin, Java or
+  Spring Boot under the [[https://openjdk.org/][JVM]] debugger -- all with the
+  same ~C-c b~ session keys.
   [[file:docs/debugging.org][docs/debugging.org]] is the whole of it.
 - *It can tell you about itself:* ~C-c h a~ answers what Emacs, palette, font,
   modules and version are running, ~C-c h t~ walks the five keys a new reader
   needs, ~C-c h d~ explains the key written at point wherever you read one, and
   ~C-c ! d~ is the doctor -- every program the modules expect, its version, and
   what each module does without it.
-- *Reproducible by construction:* Elpaca manages the packages, ~maak~ runs the
+- *Reproducible by construction:* [[https://github.com/progfolio/elpaca][Elpaca]]
+  manages the packages, [[https://codeberg.org/jjba23/maak][Maak]] runs the
   tasks, and the whole configuration is held to its own lint, key audit,
   renderer checks, ERT suite, golden pages and a batch verification.
 
@@ -115,8 +153,9 @@ Roughly, and growing every week.
 
 * Requirements and installation
 
-GNU/Linux or macOS, GNU Emacs 29.1 or newer, git, and whatever the languages
-you work in need. Nothing is installed by this file: the configuration is
+GNU/Linux or macOS, [[https://www.gnu.org/software/emacs/][GNU Emacs]] 29.1
+or newer, [[https://git-scm.com/][git]], and whatever the languages you work in
+need. Nothing is installed by this file: the configuration is
 cloned and ~maak install-emacs-config~ copies it into ~~/.emacs.d~, where
 ~src/init.el~ reads it and Elpaca installs the packages on the first start.
 
@@ -189,10 +228,11 @@ check~ -- are in [[file:docs/development.org][docs/development.org]].
 HEKS-EMACS is organized as a collection of focused modules. Each module owns a
 particular aspect of the Emacs environment, keeping the configuration modular
 and independently maintainable: the core and its bootstrap, the user interface
-and its palettes, development (the languages, their language servers, sift,
-Git, GitHub and onefetch), Org and knowledge management, the shell and the
-system, search and navigation, mail, music and maps, writing and rendering,
-the libraries, and AI.
+and its palettes, development (the languages, their language servers,
+[[https://github.com/jjba23/sift][sift]], Git, GitHub and
+[[https://github.com/o2sh/onefetch][onefetch]]), Org and knowledge management,
+the shell and the system, search and navigation, mail, music and maps, writing
+and rendering, the libraries, and AI.
 
 Every module, in its own words -- what it does, how it is used, and why it is
 written that way -- is in [[file:docs/modules.org][docs/modules.org]]. The source is the same reading
@@ -201,12 +241,15 @@ decision has the paragraph that explains *why* it was made beside it.
 
 * AI
 
-GPTel answers a prompt about what is at point, and ECA is the chat that reads
-and edits the project. Both talk to either a personal DeepSeek account or
-GitHub Copilot, and which one a session uses is not written into the checkout:
-~auto~ takes the presence of the DeepSeek key as the sign that this is the
-personal machine, ~HEKS_AI_PROVIDER~ (or ~heks/ai-provider~) names one
-outright, and ~C-c x p~ moves the session to the other without a restart.
+[[https://github.com/karthink/gptel][GPTel]] answers a prompt about what is
+at point, and [[https://eca.dev/][ECA]] is the chat that reads and edits the
+project. Both talk to either a personal
+[[https://www.deepseek.com/][DeepSeek]] account or
+[[https://github.com/features/copilot][GitHub Copilot]], and which one a session
+uses is not written into the checkout: ~auto~ takes the presence of the DeepSeek
+key as the sign that this is the personal machine, ~HEKS_AI_PROVIDER~ (or
+~heks/ai-provider~) names one outright, and ~C-c x p~ moves the session to the
+other without a restart.
 
 How the key is kept encrypted and given to both tools, and what ECA and GPTel
 are told about the provider, are in [[file:docs/ai.org][docs/ai.org]].
