@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.47.1 (2026-11-30)
+
+*** Changed
+
+- *~bragi~ is pinned at its current ~main~, ~2e958a9~.*  Two documentation commits since v1.0.1 -- the badges the README wears -- so nothing in what bragi renders changed; the pin is the whole of this release.  It is written by hand rather than by `maak lock-update`, because the checkout the lock is normally written from was still at v1.0.0 and would have moved the ref backwards.
+
 ** v1.47.0 (2026-11-30)
 
 *** Added
