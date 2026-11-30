@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.49.0 (2026-11-30)
+
+*** Added
+
+- *Source code files show their line numbers, one step under the body text.*  ~prog-mode-hook~ turns `display-line-numbers-mode` on in every buffer a language is written in -- absolute numbers, the file's own -- and nowhere else: a note, a mail, a shell and a directory listing keep the width they had, which is the whole difference between this and `global-display-line-numbers-mode`.  The column is deliberately quiet.  The `line-number` face keeps the palette's own shadow colour, which `maak contrast` already holds to being readable, and gets two things here: one step under the body text (~0.8~ of it) and the mono family, so the digits line up with the indentation beside them instead of moving with the buffer's own font; the line being edited is the same size in bold.  Both faces are set from `heks/set-base-faces`, not once at startup, so a palette change or a new text scale re-applies them rather than letting the theme have the last word.
+
 ** v1.48.1 (2026-11-30)
 
 *** Changed
