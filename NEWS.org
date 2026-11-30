@@ -7,6 +7,14 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.48.1 (2026-11-30)
+
+*** Changed
+
+- *~bragi~ is pinned at ~v1.2.2~, ~ebbbdbe~.*  That is the release in which bragi's own suite skips the Rust tests on a machine with no Rust grammar rather than answering the question Emacs 31.1 asks there -- `(end-of-file "Error reading from stdin")` was the answer it gave, and the only red job of bragi's matrix.  Nothing in what bragi renders changed, the Rust tests still run where the grammar is installed, and the pin is one line of ~src/elpaca-lock.eld~: `maak lock` passes with it.
+
+- *The README leads with Lisp, and what it names is a link.*  Its opening paragraphs now say what the configuration is made of -- Emacs Lisp, with the tasks and the checks in [[https://www.gnu.org/software/guile/][Guile]], installed by [[https://github.com/progfolio/elpaca][Elpaca]] -- and the claim that makes heks-emacs what it is: the modules, the renderers, the key tables and the pages it generates for its own manual are programs, not settings.  Thirty-three names the prose used as plain words now link to where each one lives -- GNU Emacs, Guile and Guix, the language servers and the modes, the palettes and the collections they come from, the two AI front ends, and the tools the modules run -- and the file still exports to HTML unchanged in what it says.
+
 ** v1.48.0 (2026-11-30)
 
 *** Added
