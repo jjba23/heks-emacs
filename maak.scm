@@ -563,7 +563,8 @@ over general advice, and the narrowest rule here wins over the broadest.
 ;; Every other file that carries the version, and the pattern that finds it
 ;; there.  The first group of each pattern is the version.
 (define version-copies
-  '())
+  '(("src/modules/heks-emacs.el"
+     . "heks/version \"([0-9]+\\.[0-9]+\\.[0-9]+)\"")))
 
 ;; The file the release notes are kept in, the level its release headings are
 ;; written at, and the heading its notes sit under.  #f when the repository
