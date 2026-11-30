@@ -68,7 +68,7 @@
 	(:source "elpaca-menu-lock-file" :package "bragi" :id bragi
 		 :host github :repo "jjba23/bragi.el" :branch "main"
 		 :type git :protocol https :inherit t :depth treeless
-		 :ref "c7207924bd946229e7018bb43198e0d8d32c49e4"))
+		 :ref "2e958a97f171d67b80b480838c35ec2b7d7ec2bb"))
  (buffer-to-pdf :source "elpaca-menu-lock-file" :recipe
 		(:source "elpaca-menu-lock-file" :package
 			 "buffer-to-pdf" :id buffer-to-pdf :host
