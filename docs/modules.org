@@ -45,7 +45,7 @@ written by, made checkable.
 | =dev-tools.el= | Editing helpers, the doctor, and the tools that belong to no language. | ~!~, ~c~, ~e~, ~t~, ~z~ |
 | =dev-flymake.el= | Flymake's checkers, and keeping them beside a language server. | -- |
 | =dev-hover.el= | The documentation that follows the pointer. | ~i~ |
-| =dev-docstring.el= | Bragi: Javadoc, KDoc, Rust, Scheme and Emacs Lisp docstrings and comments, rendered where they are written. | -- |
+| =dev-docstring.el= | Bragi: the docstrings and comments this configuration reads, rendered where they are written. | -- |
 | =dev-formats.el= | Data formats, the JVM languages, and the debugger. | ~b~, ~j~ |
 | =dev-kubernetes.el= | Kubernetes, and reading the JSON log a container writes. | ~C-c~, ~C-f~, ~C-g~, ~C-t~, ~U~, ~u~ |
 | =dev-folding.el= | Folding and navigation, by Hideshow and Tree-sitter. | -- |
