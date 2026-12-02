@@ -1114,7 +1114,7 @@
 		   orpheus :host github :repo "jjba23/orpheus.el"
 		   :branch "trunk" :type git :protocol https :inherit
 		   t :depth treeless :ref
-		   "b4996f17e183429fa0f2893aeef2479584d7427a"))
+		   "f9bb5014d0ef1c5be4b5dadff022bd1061197c4c"))
  (osm :source "elpaca-menu-lock-file" :recipe
       (:package "osm" :repo "minad/osm" :fetcher github :files
 		("*.el" "*.el.in" "dir" "*.info" "*.texi" "*.texinfo"
