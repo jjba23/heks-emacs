@@ -125,6 +125,39 @@ configuration."
         (heks-verify--check (format "%s is loaded" feature)
                             (and feature (featurep feature)))))))
 
+(heks-verify--section "a module that fails does not take the rest down")
+
+;; `init.el' loads the list one module at a time, and a module that cannot be
+;; loaded -- a package it asks for that will not install, a form that signals
+;; -- is a part of the configuration that is missing rather than the end of
+;; it.  The three stand-ins below are that: one that loads, one that does not,
+;; and one after the failure, read by the function a start reads the real list
+;; with.  Without it the module that asks for ECA took every module after it
+;; down, and a configuration with no chat had no theme, no Org and no keys.
+(let* ((dir (file-name-as-directory (make-temp-file "heks-verify-modules-" t)))
+       (modules (expand-file-name "modules/" dir)))
+  (unwind-protect
+      (progn
+        (make-directory modules t)
+        (write-region "(provide 'heks-verify-modules-first)\n" nil
+                      (expand-file-name "heks-verify-modules-first.el" modules)
+                      nil 'silent)
+        (write-region "(error \"this module is broken\")\n" nil
+                      (expand-file-name "heks-verify-modules-broken.el" modules)
+                      nil 'silent)
+        (write-region "(provide 'heks-verify-modules-last)\n" nil
+                      (expand-file-name "heks-verify-modules-last.el" modules)
+                      nil 'silent)
+        (let ((user-init-dir dir))
+          (heks/load-modules '(heks-verify-modules-first
+                               heks-verify-modules-broken
+                               heks-verify-modules-last))))
+    (ignore-errors (delete-directory dir t)))
+  (heks-verify--check "the module before the failure is loaded"
+                      (featurep 'heks-verify-modules-first))
+  (heks-verify--check "the module after it is loaded too"
+                      (featurep 'heks-verify-modules-last)))
+
 (heks-verify--section "the settings reach the modules that read them")
 
 ;; The customization variables are defined by `heks-emacs.el', given their

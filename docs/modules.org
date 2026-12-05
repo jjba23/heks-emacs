@@ -100,6 +100,8 @@ written by, made checkable.
 ** =init.el=
 The main entry point for the configuration. Loads the HEKS-EMACS environment, Elpaca package manager, and configures package-level infrastructure such as =gcmh= and =no-littering=, and provides helpers for loading the individual user configuration modules.
 
+The modules are read one at a time by ~heks/load-modules~, and each one on its own: a module that signals -- a package it asks for that will not install, a form that is broken -- is named in the message log and the modules after it are still read.  It replaces a plain ~mapc~ over the list, which stopped at the first module that failed, and it is the difference between a configuration with a chat that would not install and a configuration with no theme, no Org and no keys: ~ai~ is the second module of the list, and everything after it went with the failure.  A start that is being debugged (~--debug-init~) is still stopped at the error rather than past it, and ~maak verify~ fails while a module that is expected to be loaded is not.
+
 ** =early-init.el=
 Early Emacs startup configuration. Handles settings that need to be applied before the normal initialization process begins.
 

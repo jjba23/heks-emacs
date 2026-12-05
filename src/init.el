@@ -132,6 +132,26 @@
       (load-file (expand-file-name file user-init-dir))
     (message (format "file doesn't exist: %s" (expand-file-name file user-init-dir)))))
 
+(defun heks/load-module (module)
+  "Load MODULE, and keep the configuration going when it cannot be loaded.
+
+A module that signals -- a package it asks for that will not install, a
+form that is broken -- is a part of this configuration that is missing,
+not the end of it: it is named in the message log and the modules after it
+still load.  What this replaces was the other arrangement, and a module
+that could not get ECA took the theme, the Org setup and every key after
+it down with it.  A start that is being debugged -- `--debug-init' -- is
+still stopped at the error, and `maak verify' is where a module that
+should have loaded and did not fails the build."
+  (condition-case-unless-debug err
+      (load-user-file (format "modules/%s.el" module))
+    (error (message "HEKS: modules/%s.el did not load: %s"
+                    module (error-message-string err)))))
+
+(defun heks/load-modules (modules)
+  "Load MODULES, one at a time, in the order given."
+  (mapc #'heks/load-module modules))
+
 (defconst heks/is-gnu-linux-p (equal system-type 'gnu/linux)
   "Any GNU/Linux machine.")
 
@@ -242,6 +262,6 @@
                            theme
                            ui
                            veritas))
-(mapc (lambda(f) (load-user-file (format "modules/%s.el" f))) heks/modules)
+(heks/load-modules heks/modules)
 
 ;;; init.el ends here
