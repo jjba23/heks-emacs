@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.50.1 (2026-12-05)
+
+*** Changed
+
+- *A module that cannot be loaded no longer takes the configuration with it.*  ~init.el~ read its module list with a plain ~mapc~, so the first module that signalled ended the reading of every module after it: ~ai~ is the second of the list, and a machine where ECA's package could not be queued -- a recipe no menu could resolve, a source that would not clone, which is raised at the ~use-package~ form rather than at install time -- came up with no theme, no Org, no key scheme and none of the modules after it.  The list is read by ~heks/load-modules~ now, one module at a time and each on its own: the module that failed is named in the message log, the rest are still read, ~--debug-init~ still stops at the error, and ~maak verify~ still fails while a module that should be loaded is not, with two new checks that read a module which signals between two that do not.  ECA is also a package like the others: ~ai.el~ reports the package it could not install and configures the rest of the module without it, so a chat that is not there costs the chat's six keys rather than GPTel and the provider.  ~maak check~ passes with it: 471 checks, 30 palettes and their 630 contrast checks, and the golden pages unchanged.
+
 ** v1.50.0 (2026-11-30)
 
 *** Changed
