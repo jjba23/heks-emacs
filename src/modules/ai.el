@@ -346,19 +346,27 @@ value and changes nothing."
   :config
   (heks/ai-use-provider))
 
-;; ECA is the chat that reads and edits the project.
-(use-package eca
-  :ensure t
-  :bind (("C-c x t" . eca-chat-toggle-window)
-         ("C-c x n" . eca-chat-new)
-         ("C-c x s" . eca-chat-select)
-         ("C-c x a" . eca-chat-add-context-to-user-prompt)
-         ("C-c x k" . eca-chat-stop-prompt)
-         ("C-c x m" . eca-chat-select-model)
-         ("C-c x p" . heks/ai-use-provider)
-         ("C-c x P" . heks/ai-project-provider))
-  :config
-  (heks/ai-use-provider))
+;; ECA is the chat that reads and edits the project.  It arrives as a package
+;; like the others, and its absence is not the configuration's: a recipe that
+;; cannot be resolved, a source that will not clone -- the failure is raised
+;; while the package is being queued, which is here -- is a chat this
+;; configuration does not have, and what is left of it still loads: GPTel, the
+;; provider above and every key but the six of the chat.  Without this the
+;; whole module stopped at this form, and the module after it with it.
+(condition-case-unless-debug err
+    (use-package eca
+      :ensure t
+      :bind (("C-c x t" . eca-chat-toggle-window)
+             ("C-c x n" . eca-chat-new)
+             ("C-c x s" . eca-chat-select)
+             ("C-c x a" . eca-chat-add-context-to-user-prompt)
+             ("C-c x k" . eca-chat-stop-prompt)
+             ("C-c x m" . eca-chat-select-model)
+             ("C-c x p" . heks/ai-use-provider)
+             ("C-c x P" . heks/ai-project-provider))
+      :config
+      (heks/ai-use-provider))
+  (error (message "ECA is not installed: %s" (error-message-string err))))
 
 ;;;
 ;;; Preparing ECA before it is asked for
