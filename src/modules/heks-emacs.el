@@ -164,7 +164,7 @@ between this and the tag before it.")
      :topics ("w"))
     (:module openapi
      :purpose "An OpenAPI specification: read, checked, and the request it describes."
-     :topics ("a"))
+     :topics ("a" "C-c" "C-k"))
     (:module org
      :purpose "Org, and the agenda's own commands."
      :topics ("C-#" "n"))

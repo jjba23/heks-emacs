@@ -3334,7 +3334,7 @@ lint findings and not formatting ones."
            (pet (gethash "Pet" schemas))
            (property (lambda (name)
                        (heks/openapi--schema-html
-                        spec (gethash name (heks/openapi-get pet "properties")))))
+                        spec (gethash name (heks/openapi-get pet "properties"))))))
       (should (string-match-p "<code>integer</code> (int64) (example: <code>42</code>)"
                               (funcall property "id")))
       (should (string-match-p "one of <code>available</code>, <code>sold</code>"
@@ -3355,14 +3355,14 @@ lint findings and not formatting ones."
       (should (string-match-p "<td><code>id</code></td>.*<td></td>" html)))))
 
 (ert-deftest heks/openapi/an-example-is-the-json-it-is ()
-  (should (equal (heks/openapi--json '(:false))
+  (should (equal (heks/openapi--json :false)
                  "false"))
   (heks-ert--with-spec
     (let* ((spec (heks/openapi-parse))
            (pet (gethash "Pet" (heks/openapi-get
                                 (heks/openapi-get spec "components") "schemas"))))
       (should (equal (heks/openapi--json pet)
-                     (concat "{\n  \"properties\": {\n    \"id\": {\n"
+                     (concat "{\n  \"description\": \"A pet.\",\n  \"properties\": {\n    \"id\": {\n"
                              "      \"example\": 42,\n      \"format\": \"int64\",\n"
                              "      \"type\": \"integer\"\n    },\n"
                              "    \"kind\": {\n      \"oneOf\": [\n        {\n"
@@ -3383,7 +3383,7 @@ lint findings and not formatting ones."
       (should (string-match-p "<p class=\"headline\">1 operation · 1 tag" html))
       (should (string-match-p "href=\"https://example.com/api\"" html))
       (should (string-match-p "<h2>Authentication</h2>" html))
-      (should (string-match-p "<code>apiKey</code>" html))
+      (should (string-match-p "<td>apiKey</td>" html))
       ;; What the tag is for, and the guide it comes with.
       (should (string-match-p "<p class=\"tag-description\">Everything the store keeps\\.</p>" html))
       (should (string-match-p "href=\"https://example.com/guide\"" html))
@@ -3401,7 +3401,839 @@ lint findings and not formatting ones."
     (insert "{\"openapi\": ")
     (let ((html (heks/openapi-html)))
       (should (string-match-p "<pre class=\"plain\">" html))
-      (should-not (string-match-p "<h1>" html))))))
+      (should-not (string-match-p "<h1>" html)))))
+
+(ert-deftest heks/openapi/the-outline-folds-and-holds-the-parts-of-an-operation ()
+  (heks-ert--with-spec
+    (let ((org (heks/openapi-org (heks/openapi-parse) "https://api.example.com/")))
+      (should (string-match-p "^#\\+TITLE: Pets$" org))
+      (should (string-match-p "^\\* pets$" org))
+      (should (string-match-p "^\\*\\* GET /pets — List them$" org))
+      (should (string-match-p "^\\*\\*\\* Responses$" org))
+      (should (string-match-p "^\\*\\*\\*\\* 200 — The pets$" org))
+      ;; The example is a block of code, and so is the request.
+      (should (string-match-p "#\\+begin_src json\n\\[\n  {" org))
+      (should (string-match-p "curl -X GET 'https://api.example.com/pets'" org))
+      ;; A named schema is a link to the section that describes it.
+      (should (string-match-p "\\[\\[#schema-Pet\\]\\[Pet\\]\\]" org))
+      (should (string-match-p "^:CUSTOM_ID: schema-Pet$" org))
+      ;; A property of an object is a row, and the example is made of them.
+      (should (string-match-p "| =name= .* | yes |" org))
+      (should (string-match-p "\"status\": \"available\"" org)))))
+
+(ert-deftest heks/openapi/a-description-is-markdown-and-cannot-break-the-outline ()
+  (should (equal (heks/openapi--org-markdown "Has `code` and **bold**.")
+                 "Has =code= and *bold*.\n\n"))
+  (let ((text (heks/openapi--org-markdown "# Big\n\ntext\n\n```json\n{}\n```")))
+    (should-not (string-match-p "^\\* " text))
+    (should (string-match-p "^\\*Big\\*$" text))
+    (should (string-match-p "#\\+begin_src json" text))))
+
+(defconst heks-ert--fixtures
+  (expand-file-name "fixtures/" (file-name-directory (file-truename load-file-name)))
+  "The directory of the documents the tests read.")
+
+(let ((build (expand-file-name "yaml" "~/.emacs.d/elpaca/builds/")))
+  (when (file-directory-p build)
+    (add-to-list 'load-path build)))
+
+(defun heks-ert--orders-org ()
+  "Return the Org outline of the YAML fixture `openapi-orders.yaml'."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "openapi-orders.yaml" heks-ert--fixtures))
+    (setq buffer-file-name (expand-file-name "openapi-orders.yaml" heks-ert--fixtures))
+    (heks/openapi-org (heks/openapi-parse) "https://x.test")))
+
+(ert-deftest heks/openapi/the-tags-come-in-the-order-the-document-declares ()
+  (skip-unless (require 'yaml nil t))
+  (let ((org (heks-ert--orders-org)))
+    (should (< (string-match "^\\* zeta$" org) (string-match "^\\* alpha$" org)))))
+
+(ert-deftest heks/openapi/every-named-example-is-shown-and-the-first-feeds-curl ()
+  (skip-unless (require 'yaml nil t))
+  (let ((org (heks-ert--orders-org)))
+    (should (string-match-p "^Example big:$" org))
+    (should (string-match-p "^Example small — A small one:$" org))
+    (should (string-match-p "-d '{\n  \"qty\": 100" org))))
+
+(ert-deftest heks/openapi/an-object-that-extends-another-holds-both-sets-of-properties ()
+  (skip-unless (require 'yaml nil t))
+  (let ((org (heks-ert--orders-org)))
+    (should (string-match-p "^\\*\\* Order\n[^*]*| =sku= | =string= | yes |" org))
+    (should (string-match-p "| =id= | =string= (read only) |" org))
+    (should (string-match-p "| =qty= | =integer= (nullable) |" org))
+    (should (string-match-p "| =meta= | map of =string= |" org))))
+
+(ert-deftest heks/openapi/security-is-said-where-it-differs-from-the-document ()
+  (skip-unless (require 'yaml nil t))
+  (let ((org (heks-ert--orders-org)))
+    ;; The default is in the overview; an operation that writes `[]' is public.
+    (should (string-match-p "^- Security :: =bearer=$" org))
+    (should (string-match-p "^Security: none$" org)))
+  (should (equal (heks/openapi--security-text
+                  (list (let ((table (make-hash-table :test #'equal)))
+                          (puthash "oauth" '("read" "write") table)
+                          (puthash "key" nil table)
+                          table)))
+                 "=key= and =oauth= (read, write)")))
+
+(ert-deftest heks/openapi/a-response-header-is-a-row ()
+  (skip-unless (require 'yaml nil t))
+  (should (string-match-p "| =Location= | =string= | Where it is |"
+                          (heks-ert--orders-org))))
+
+(ert-deftest heks/openapi/the-source-is-found-from-the-outline ()
+  (skip-unless (require 'yaml nil t))
+  (let ((source (find-file-noselect (expand-file-name "openapi-orders.yaml" heks-ert--fixtures)))
+        preview)
+    (unwind-protect
+        (progn
+          (setq preview (heks/openapi-preview--update source))
+          (with-current-buffer preview
+            (heks/openapi-preview-levels 0)
+            (goto-char (point-min))
+            (search-forward "** POST /orders")
+            (save-window-excursion
+              (heks/openapi-preview-goto-source)
+              (should (eq (current-buffer) source))
+              (should (looking-at "    post:")))
+            (goto-char (point-min))
+            (search-forward "** Address")
+            (save-window-excursion
+              (heks/openapi-preview-goto-source)
+              (should (looking-at "    Address:")))))
+      (when (buffer-live-p preview) (kill-buffer preview))
+      (kill-buffer source))))
+
+(defmacro heks-ert--with-spec-text (text &rest body)
+  "Run BODY in a buffer visiting TEXT as JSON."
+  (declare (indent 1))
+  `(with-temp-buffer
+     (setq buffer-file-name (expand-file-name "heks-ert-try.json" temporary-file-directory))
+     (insert ,text)
+     ,@body))
+
+(defconst heks-ert--try-spec
+  (concat
+   "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"T\",\"version\":\"1\"},"
+   "\"servers\":[{\"url\":\"https://{env}.example.com/v1\","
+   "\"variables\":{\"env\":{\"default\":\"api\"}}}],"
+   "\"security\":[{\"key\":[]}],"
+   "\"paths\":{\"/pets/{id}\":{\"post\":{"
+   "\"parameters\":[{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\"}},"
+   "{\"name\":\"tag\",\"in\":\"query\",\"schema\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},"
+   "{\"name\":\"q\",\"in\":\"query\",\"schema\":{\"type\":\"string\"}},"
+   "{\"name\":\"X-Trace\",\"in\":\"header\",\"schema\":{\"type\":\"string\"}}],"
+   "\"responses\":{\"200\":{\"description\":\"ok\"}}},"
+   "\"get\":{\"security\":[],\"responses\":{\"200\":{\"description\":\"ok\"}}}}},"
+   "\"components\":{\"securitySchemes\":{\"key\":{\"type\":\"apiKey\",\"in\":\"query\",\"name\":\"api_key\"},"
+   "\"basic\":{\"type\":\"http\",\"scheme\":\"basic\"},"
+   "\"tok\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}")
+  "A specification with one operation of each kind of parameter.")
+
+(defun heks-ert--try (method &rest args)
+  "Build the request of METHOD on /pets/{id} of `heks-ert--try-spec' with ARGS."
+  (heks-ert--with-spec-text heks-ert--try-spec
+    (let* ((spec (heks/openapi-parse))
+           (operation (heks/openapi--find-operation spec "/pets/{id}" method)))
+      (apply #'heks/openapi-build-request spec operation args))))
+
+(ert-deftest heks/openapi/a-request-is-built-from-the-values-given ()
+  (let ((request (heks-ert--try
+                  "post" :base "https://x.test/v1/"
+                  :values '((("path" . "id") . "a b") (("query" . "tag") . "x, y")
+                            (("query" . "q") . "") (("header" . "X-Trace") . "t1"))
+                  :body "{}" :media-type "application/json"
+                  :credentials '(("key" . "SECRET")))))
+    (should (equal (plist-get request :method) "POST"))
+    ;; The path is escaped, an array is one pair per item, an empty value is
+    ;; left out, and the api key goes where the scheme says.
+    (should (equal (plist-get request :url)
+                   "https://x.test/v1/pets/a%20b?tag=x&tag=y&api_key=SECRET"))
+    (should (equal (plist-get request :shown-url)
+                   "https://x.test/v1/pets/a%20b?tag=x&tag=y&api_key=***"))
+    (should (equal (cdr (assoc "X-Trace" (plist-get request :headers))) "t1"))
+    (should (equal (cdr (assoc "Content-Type" (plist-get request :headers)))
+                   "application/json"))
+    (should (equal (plist-get request :body) "{}"))
+    (should-not (string-match-p "SECRET" (heks/openapi--curl-of request)))))
+
+(ert-deftest heks/openapi/a-path-without-its-value-is-not-sent ()
+  (should-error (heks-ert--try "post" :base "https://x.test" :values nil)
+                :type 'user-error))
+
+(ert-deftest heks/openapi/an-operation-that-writes-no-security-sends-no-credential ()
+  (let ((request (heks-ert--try "get" :base "https://x.test"
+                                :values '((("path" . "id") . "1"))
+                                :credentials '(("key" . "SECRET")))))
+    (should-not (string-match-p "SECRET" (plist-get request :url)))))
+
+(ert-deftest heks/openapi/credentials-are-applied-as-the-scheme-says ()
+  (heks-ert--with-spec-text heks-ert--try-spec
+    (let ((spec (heks/openapi-parse)))
+      (should (equal (heks/openapi--credential-applied spec "tok" "T")
+                     '(:header ("Authorization" . "Bearer T"))))
+      (should (equal (heks/openapi--credential-applied spec "basic" "u:p")
+                     '(:header ("Authorization" . "Basic dTpw")))))))
+
+(ert-deftest heks/openapi/a-server-variable-is-at-its-default ()
+  (heks-ert--with-spec-text heks-ert--try-spec
+    (should (equal (heks/openapi--servers (heks/openapi-parse))
+                   '("https://api.example.com/v1")))))
+
+(ert-deftest heks/openapi/a-response-is-read-from-what-the-server-sent ()
+  (let ((response (heks/openapi--parse-response
+                   (concat "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n"
+                           "X-Id: 7\r\n\r\n{\"a\":1}"))))
+    (should (= (plist-get response :status) 404))
+    (should (equal (plist-get response :reason) "Not Found"))
+    (should (equal (cdr (assoc "X-Id" (plist-get response :headers))) "7"))
+    (should (equal (plist-get response :body) "{\"a\":1}")))
+  (should-not (heks/openapi--parse-response "not http")))
+
+(ert-deftest heks/openapi/a-request-goes-over-the-wire-and-its-answer-is-shown ()
+  (let* ((seen nil)
+         (server (make-network-process
+                  :name "heks-ert-http" :server t :host "127.0.0.1" :service t
+                  :family 'ipv4 :noquery t
+                  :filter (lambda (process input)
+                            (setq seen (concat seen input))
+                            (when (string-match-p "\r\n\r\n" seen)
+                              (process-send-string
+                               process (concat "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                               "Content-Length: 7\r\nConnection: close\r\n\r\n{\"a\":1}"))
+                              (delete-process process)))))
+         (port (process-contact server :service))
+         (request (list :method "GET" :url (format "http://127.0.0.1:%d/pets?q=1" port)
+                        :shown-url "x" :headers '(("X-Trace" . "t1")) :secrets nil))
+         (answer nil))
+    (unwind-protect
+        (progn
+          (heks/openapi--send request (lambda (response) (setq answer response)))
+          (let ((deadline (+ (float-time) 5)))
+            (while (and (not answer) (< (float-time) deadline))
+              (accept-process-output nil 0.1)))
+          (should answer)
+          (should (= (plist-get answer :status) 200))
+          (should (equal (plist-get answer :body) "{\"a\":1}"))
+          (should (string-match-p "GET /pets\\?q=1" seen))
+          (should (string-match-p "X-Trace: t1" seen))
+          (let ((org (heks/openapi--response-org "GET /pets" request answer)))
+            (should (string-match-p "^\\* 200 OK" org))
+            (should (string-match-p "#\\+begin_src json\n{\n +\"a\": 1\n}" org))))
+      (delete-process server))))
+
+(ert-deftest heks/openapi/executing-from-the-outline-shows-the-answer-in-its-own-buffer ()
+  (let* ((server (make-network-process
+                  :name "heks-ert-http2" :server t :host "127.0.0.1" :service t
+                  :family 'ipv4 :noquery t
+                  :filter (lambda (process _input)
+                            (process-send-string
+                             process "HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                            (delete-process process))))
+         (port (process-contact server :service))
+         (file (make-temp-file "heks-ert-exec" nil ".json"))
+         (source (find-file-noselect file))
+         (shown nil)
+         preview)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (insert (string-replace
+                     "\"get\":{\"security\":[],"
+                     (concat "\"get\":{\"security\":[],\"parameters\":[{\"name\":\"id\",\"in\":\"path\","
+                             "\"required\":true,\"schema\":{\"type\":\"string\"}}],")
+                     (replace-regexp-in-string "https://{env}.example.com/v1"
+                                               (format "http://127.0.0.1:%d" port)
+                                               heks-ert--try-spec t t)))
+            (save-buffer))
+          (setq preview (heks/openapi-preview--update source))
+          (with-current-buffer preview
+            (goto-char (point-min))
+            (search-forward "GET /pets/{id}")
+            (cl-letf (((symbol-function 'read-string) (lambda (_prompt &optional initial &rest _) (if (string-empty-p (or initial "")) "42" initial)))
+                      ((symbol-function 'pop-to-buffer) (lambda (buffer &rest _) (setq shown buffer))))
+              (heks/openapi-preview-execute)
+              (let ((deadline (+ (float-time) 5)))
+                (while (and (not shown) (< (float-time) deadline))
+                  (accept-process-output nil 0.1)))))
+          (should shown)
+          (with-current-buffer shown
+            (should (derived-mode-p 'heks/openapi-response-mode))
+            (should (string-match-p "^\\* 201 Created" (buffer-string)))
+            (should (string-match-p "^ok$" (buffer-string)))
+            (should (string-match-p "curl -X GET '[^']*/pets/42'" (buffer-string)))))
+      (delete-process server)
+      (when (buffer-live-p shown) (kill-buffer shown))
+      (when (buffer-live-p preview) (kill-buffer preview))
+      (set-buffer-modified-p nil)
+      (kill-buffer source)
+      (delete-file file))))
+
+(defun heks-ert--write-tree (directory files)
+  "Write FILES, an alist of relative name to text, under DIRECTORY."
+  (dolist (entry files)
+    (let ((file (expand-file-name (car entry) directory)))
+      (make-directory (file-name-directory file) t)
+      (write-region (cdr entry) nil file nil 'silent))))
+
+(defconst heks-ert--bundle-files
+  '(("openapi.json" . "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"B\",\"version\":\"1\"},
+ \"paths\":{
+  \"/pets\":{\"get\":{\"parameters\":[{\"$ref\":\"common.json#/components/parameters/Limit\"}],
+    \"responses\":{\"200\":{\"description\":\"ok\",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"schemas/pet.json\"}}}},
+                  \"default\":{\"description\":\"no\",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"common.json#/components/schemas/Error\"}}}}}}},
+  \"/owners\":{\"$ref\":\"paths/owners.json\"},
+  \"/bad\":{\"get\":{\"responses\":{\"200\":{\"description\":\"x\",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"missing.json#/a\"}}}},
+     \"201\":{\"description\":\"x\",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"https://evil.test/x.json\"}}}},
+     \"202\":{\"description\":\"x\",\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"/etc/passwd.json\"}}}}}}}},
+ \"components\":{\"schemas\":{\"Error\":{\"type\":\"string\"}}}}")
+    ("common.json" . "{\"components\":{\"schemas\":{
+ \"Error\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"integer\"},\"cause\":{\"$ref\":\"#/components/schemas/Cause\"}}},
+ \"Cause\":{\"type\":\"object\",\"properties\":{\"parent\":{\"$ref\":\"#/components/schemas/Cause\"}}}},
+ \"parameters\":{\"Limit\":{\"name\":\"limit\",\"in\":\"query\",\"schema\":{\"type\":\"integer\"}}}}}")
+    ("schemas/pet.json" . "{\"type\":\"object\",\"properties\":{\"owner\":{\"$ref\":\"../common.json#/components/schemas/Error\"}}}")
+    ("paths/owners.json" . "{\"get\":{\"responses\":{\"200\":{\"description\":\"owners\"}}}}"))
+  "A specification split over files, with every kind of reference in it.")
+
+(defmacro heks-ert--with-bundle (&rest body)
+  "Run BODY in a buffer visiting the `openapi.json' of `heks-ert--bundle-files'."
+  (declare (indent 0))
+  `(let ((dir (make-temp-file "heks-ert-bundle" t)))
+     (unwind-protect
+         (progn
+           (heks-ert--write-tree dir heks-ert--bundle-files)
+           (with-temp-buffer
+             (setq buffer-file-name (expand-file-name "openapi.json" dir))
+             (insert-file-contents buffer-file-name)
+             ,@body))
+       (delete-directory dir t))))
+
+(ert-deftest heks/openapi/a-reference-to-another-file-is-followed-and-keeps-its-name ()
+  (heks-ert--with-bundle
+    (let* ((spec (heks/openapi-parse))
+           (schemas (heks/openapi-get (heks/openapi-get spec "components") "schemas"))
+           (ref (lambda (value) (heks/openapi-get value "$ref"))))
+      ;; The document's own `Error' is not replaced by the other file's: the
+      ;; moved one takes the next free name, and everything that meant it
+      ;; follows.
+      (should (equal (heks/openapi-get (gethash "Error" schemas) "type") "string"))
+      (should (equal (funcall ref (heks/openapi-get
+                                   (heks/openapi-get (gethash "Error-2" schemas) "properties")
+                                   "cause"))
+                     "#/components/schemas/Cause"))
+      ;; A schema that holds itself is one entry that refers to itself.
+      (should (equal (funcall ref (heks/openapi-get
+                                   (heks/openapi-get (gethash "Cause" schemas) "properties")
+                                   "parent"))
+                     "#/components/schemas/Cause"))
+      ;; A parameter is moved to where parameters live.
+      (should (heks/openapi-get (heks/openapi-get (heks/openapi-get spec "components")
+                                                  "parameters")
+                                "Limit"))
+      (let* ((operations (heks/openapi-operations spec))
+             (listing (seq-find (lambda (o) (equal (plist-get o :path) "/pets")) operations))
+             (pet (heks/openapi-get
+                   (gethash "application/json"
+                            (heks/openapi-get
+                             (gethash "200" (heks/openapi-get (plist-get listing :operation) "responses"))
+                             "content"))
+                   "schema")))
+        ;; A whole file is put where it was named, and what it names in turn
+        ;; is the same moved schema, not a second copy.
+        (should (equal (funcall ref (heks/openapi-get (heks/openapi-get pet "properties") "owner"))
+                       "#/components/schemas/Error-2"))
+        (should (equal (funcall ref (heks/openapi-get
+                                     (gethash "application/json"
+                                              (heks/openapi-get
+                                               (gethash "default" (heks/openapi-get
+                                                                   (plist-get listing :operation)
+                                                                   "responses"))
+                                               "content"))
+                                     "schema"))
+                       "#/components/schemas/Error-2")))
+      ;; A path item written in another file is an operation of this one.
+      (should (seq-find (lambda (o) (equal (plist-get o :path) "/owners"))
+                        (heks/openapi-operations spec))))))
+
+(ert-deftest heks/openapi/a-reference-this-may-not-follow-stays-and-is-reported ()
+  (heks-ert--with-bundle
+    (let* ((spec (heks/openapi-parse))
+           (messages (mapcar #'caddr (heks/openapi-problems spec))))
+      (dolist (reference '("missing.json#/a" "https://evil.test/x.json" "/etc/passwd.json"))
+        (should (seq-some (lambda (message) (string-match-p (regexp-quote reference) message))
+                          messages)))
+      ;; And nothing that could be followed is reported.
+      (should-not (seq-some (lambda (message) (string-match-p "common.json\\|pet.json\\|owners.json" message))
+                            messages)))))
+
+(ert-deftest heks/openapi/a-reference-is-only-followed-to-a-document ()
+  (should (heks/openapi--external-ref-p "a/b.yaml#/x"))
+  (should (heks/openapi--external-ref-p "../b.json"))
+  (dolist (reference '("#/a" "http://x/y.json" "/etc/x.json" "~/x.json" "notes.txt" "x" nil))
+    (should-not (heks/openapi--external-ref-p reference))))
+
+(ert-deftest heks/openapi/the-outline-of-a-split-specification-is-whole ()
+  (heks-ert--with-bundle
+    (let ((org (heks/openapi-org (heks/openapi-parse) "https://x.test")))
+      (should (string-match-p "^\\*\\* GET /owners$" org))
+      (should (string-match-p "^\\*\\* Error-2$" org))
+      (should (string-match-p "^\\*\\* Cause$" org)))))
+
+(ert-deftest heks/openapi/an-object-inside-an-object-is-opened-in-the-table ()
+  (heks-ert--with-spec-text
+      (concat "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"N\",\"version\":\"1\"},\"paths\":{},"
+              "\"components\":{\"schemas\":{"
+              "\"Order\":{\"type\":\"object\",\"required\":[\"lines\"],\"properties\":{"
+              "\"lines\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/components/schemas/Line\"}},"
+              "\"ship\":{\"type\":\"object\",\"required\":[\"city\"],\"properties\":{\"city\":{\"type\":\"string\"}}},"
+              "\"self\":{\"$ref\":\"#/components/schemas/Order\"}}},"
+              "\"Line\":{\"type\":\"object\",\"required\":[\"sku\"],\"properties\":{\"sku\":{\"type\":\"string\"}}}}}}")
+    (let* ((spec (heks/openapi-parse))
+           (order (gethash "Order" (heks/openapi-get (heks/openapi-get spec "components") "schemas")))
+           (rows (heks/openapi--schema-rows spec order))
+           (names (mapcar #'car rows)))
+      ;; Objects are opened under their parent, arrays by what they hold.
+      (should (equal (seq-take names 5)
+                     '("lines" "lines[].sku" "self" "self.lines" "self.lines[].sku")))
+      (should (member "ship.city" names))
+      ;; Each level is as required as its own `required' says.
+      (should (nth 2 (assoc "lines[].sku" rows)))
+      (should (nth 2 (assoc "ship.city" rows)))
+      (should-not (nth 2 (assoc "self" rows)))
+      ;; A schema that holds itself stops at its second visit.
+      (should-not (member "self.self.self" names)))))
+
+(defconst heks-ert--hooks-spec
+  (concat
+   "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"H\",\"version\":\"1\"},"
+   "\"webhooks\":{\"petAdded\":{\"post\":{\"summary\":\"A pet arrived\","
+   "\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\","
+   "\"properties\":{\"id\":{\"type\":\"integer\"}}}}}},"
+   "\"responses\":{\"200\":{\"description\":\"Got it\"}}}}},"
+   "\"paths\":{\"/subscribe\":{\"servers\":[{\"url\":\"https://hooks.example.com\"}],"
+   "\"post\":{\"responses\":{\"201\":{\"description\":\"Subscribed\","
+   "\"links\":{\"Unsub\":{\"operationId\":\"unsubscribe\",\"description\":\"Take it back\"}}}},"
+   "\"callbacks\":{\"onEvent\":{\"{$request.body#/url}\":{\"post\":{\"description\":\"Sent per event.\","
+   "\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\","
+   "\"properties\":{\"event\":{\"type\":\"string\"}}}}}},"
+   "\"responses\":{\"204\":{\"description\":\"Thanks\"}}}}}}}}}}")
+  "A specification with a webhook, a callback, a link and a server on a path.")
+
+(ert-deftest heks/openapi/a-webhook-a-callback-a-link-and-a-server-are-shown ()
+  (heks-ert--with-spec-text heks-ert--hooks-spec
+    (let* ((spec (heks/openapi-parse))
+           (org (heks/openapi-org spec "https://main.test")))
+      ;; A webhook has a name where a path would be, and no request to copy.
+      (should (string-match-p "^\\* Webhooks$" org))
+      (should (string-match-p "^\\*\\* POST petAdded — A pet arrived$" org))
+      (should (string-match-p "^:WEBHOOK: t$" org))
+      (should (string-match-p "^- Webhooks :: 1$" org))
+      (should (equal (heks-ert--count "curl -X" org) 1))
+      ;; A callback is what the API sends, and what it expects back.
+      (should (string-match-p "^\\*\\*\\* Callbacks$" org))
+      (should (string-match-p "^\\*\\*\\*\\* onEvent: POST {\\$request.body#/url}$" org))
+      (should (string-match-p "Sent per event\\." org))
+      (should (string-match-p "| =event= | =string= |" org))
+      (should (string-match-p "- =204= :: Thanks" org))
+      ;; A link says what can be called next.
+      (should (string-match-p "| =Unsub= | =unsubscribe= | Take it back |" org))
+      ;; The server written on a path item is where its examples point.
+      (should (string-match-p "^Servers: =https://hooks.example.com=$" org))
+      (should (string-match-p "curl -X POST 'https://hooks.example.com/subscribe'" org)))))
+
+(ert-deftest heks/openapi/the-server-the-reader-chose-wins-over-the-one-on-the-path ()
+  (heks-ert--with-spec-text heks-ert--hooks-spec
+    (let ((org (let ((heks/openapi--server-chosen t))
+                 (heks/openapi-org (heks/openapi-parse) "http://localhost:9"))))
+      (should (string-match-p "curl -X POST 'http://localhost:9/subscribe'" org)))))
+
+(ert-deftest heks/openapi/a-webhook-is-not-sent-and-is-found-in-the-source ()
+  (let ((source (generate-new-buffer "hooks.json"))
+        preview)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (setq buffer-file-name (expand-file-name "hooks-ert.json" temporary-file-directory))
+            (insert heks-ert--hooks-spec))
+          (setq preview (heks/openapi-preview--update source))
+          (with-current-buffer preview
+            (goto-char (point-min))
+            (search-forward "** POST petAdded")
+            (should-error (heks/openapi-preview-execute) :type 'user-error)
+            (save-window-excursion
+              (heks/openapi-preview-goto-source)
+              (should (looking-at "[{,]?\"post\"[ \t]*:"))
+              ;; ...and it is the one under the webhook, not the one under /subscribe.
+              (should (< (point) (save-excursion (goto-char (point-min))
+                                                 (search-forward "\"/subscribe\"")))))))
+      (when (buffer-live-p preview) (kill-buffer preview))
+      (kill-buffer source))))
+
+(ert-deftest heks/openapi/the-html-page-says-what-the-outline-says ()
+  (skip-unless (require 'yaml nil t))
+  (let ((html (with-temp-buffer
+                (insert-file-contents (expand-file-name "openapi-orders.yaml" heks-ert--fixtures))
+                (setq buffer-file-name (expand-file-name "openapi-orders.yaml" heks-ert--fixtures))
+                (heks/openapi-html))))
+    ;; The tags are in the declared order, the named examples are all there.
+    (should (< (string-match "<h2>zeta</h2>" html) (string-match "<h2>alpha</h2>" html)))
+    (should (string-match-p "Example big</p>" html))
+    (should (string-match-p "Example small — A small one</p>" html))
+    ;; An object that extends another holds both, and says what a value may be.
+    (should (string-match-p "<td><code>id</code></td><td><code>string</code> (read only)" html))
+    (should (string-match-p "<code>map</code> of <code>string</code>" html))
+    (should (string-match-p "<code>qty</code></td><td><code>integer</code> (nullable)" html))
+    ;; Security, where it differs, and the headers of a response.
+    (should (string-match-p "Security: <code>bearer</code>" html))
+    (should (string-match-p "Security: none" html))
+    (should (string-match-p "Header <code>Location</code>" html)))
+  (heks-ert--with-spec-text heks-ert--hooks-spec
+    (let ((html (heks/openapi-html)))
+      (should (string-match-p "<h2>Webhooks</h2>" html))
+      (should (string-match-p "<code>petAdded</code>" html))
+      (should (string-match-p "Servers: <code>https://hooks.example.com</code>" html))
+      (should (string-match-p "<strong>onEvent</strong>: POST <code>{\\$request.body#/url}</code>" html))
+      (should (string-match-p "Link <code>Unsub</code> → <code>unsubscribe</code>" html)))))
+
+(ert-deftest heks/openapi/a-strange-specification-is-shown-not-crashed-on ()
+  (dolist (text
+           (list
+            "{\"openapi\":\"3.0.0\"}"
+            "{\"openapi\":\"3.0.0\",\"paths\":[]}"
+            "{\"openapi\":\"3.0.0\",\"paths\":{\"/a\":null,\"/b\":{\"get\":null},\"/c\":{\"get\":{\"responses\":[]}}}}"
+            ;; A reference to itself, and to a loop of two.
+            (concat "{\"openapi\":\"3.0.0\",\"paths\":{\"/a\":{\"get\":{\"responses\":{\"200\":{\"description\":\"x\","
+                    "\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/A\"}}}}}}}},"
+                    "\"components\":{\"schemas\":{\"A\":{\"$ref\":\"#/components/schemas/A\"},"
+                    "\"B\":{\"$ref\":\"#/components/schemas/C\"},\"C\":{\"$ref\":\"#/components/schemas/B\"}}}}")
+            ;; Text that means something to Org, and a number where text goes.
+            (concat "{\"openapi\":\"3.0.0\",\"info\":{\"title\":1,\"version\":2.5,\"description\":\"* not a heading\\n#+end_src\\n| a | b |\"},"
+                    "\"tags\":[7,{\"name\":null}],"
+                    "\"paths\":{\"/a|b\":{\"get\":{\"summary\":\"a | b\\nsecond\",\"tags\":[3],"
+                    "\"parameters\":[{\"name\":5,\"in\":\"query\",\"schema\":{\"enum\":[1,true,null]}}],"
+                    "\"responses\":{\"200\":{\"description\":\"* x\"}}}}},"
+                    "\"components\":{\"schemas\":{\"P\":{\"properties\":[1,2],\"allOf\":3,\"required\":\"x\"}}}}")))
+    (heks-ert--with-spec-text text
+      (let ((spec (heks/openapi-parse)))
+        (should spec)
+        (let ((org (heks/openapi-org spec "https://x.test")))
+          (should (string-prefix-p "#+TITLE:" org))
+          ;; Nothing a description wrote is a heading of the outline.
+          (should-not (string-match-p "^\\* not a heading\\|^\\* x" org))
+          (should-not (string-match-p "^\\*\\* not a heading" org)))
+        (should (stringp (heks/openapi-html)))
+        (should (listp (heks/openapi-problems spec)))))))
+
+(defun heks-ert--param (json)
+  "Return the parameter JSON text describes, parsed."
+  (heks/openapi--parse-text json t))
+
+(ert-deftest heks/openapi/a-query-parameter-is-written-in-its-style ()
+  (let* ((array (lambda (style explode)
+                  (heks-ert--param
+                   (format "{\"name\":\"id\",\"in\":\"query\",%s%s\"schema\":{\"type\":\"array\"}}"
+                           (if style (format "\"style\":\"%s\"," style) "")
+                           (if explode (format "\"explode\":%s," explode) "")))))
+         (object (lambda (style explode)
+                   (heks-ert--param
+                    (format "{\"name\":\"f\",\"in\":\"query\",%s%s\"schema\":{\"type\":\"object\"}}"
+                            (if style (format "\"style\":\"%s\"," style) "")
+                            (if explode (format "\"explode\":%s," explode) ""))))))
+    ;; The default is `form', exploded.
+    (should (equal (heks/openapi--query-pairs nil (funcall array nil nil) "a, b")
+                   '(("id" . "a") ("id" . "b"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall array nil "false") "a,b")
+                   '(("id" . "a,b"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall array "spaceDelimited" "false") "a,b")
+                   '(("id" . "a b"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall array "pipeDelimited" "false") "a,b")
+                   '(("id" . "a|b"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall object nil nil) "x=1,y=2")
+                   '(("x" . "1") ("y" . "2"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall object nil "false") "x=1,y=2")
+                   '(("f" . "x,1,y,2"))))
+    (should (equal (heks/openapi--query-pairs nil (funcall object "deepObject" nil) "{\"x\":1,\"y\":\"b\"}")
+                   '(("f[x]" . "1") ("f[y]" . "b"))))))
+
+(ert-deftest heks/openapi/a-path-parameter-is-written-in-its-style ()
+  (let ((parameter (lambda (style explode type)
+                     (heks-ert--param
+                      (format "{\"name\":\"id\",\"in\":\"path\",\"style\":\"%s\",\"explode\":%s,\"schema\":{\"type\":\"%s\"}}"
+                              style explode type)))))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "simple" "false" "array") "a b,c")
+                   "a%20b,c"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "label" "true" "array") "a,b")
+                   ".a.b"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "label" "false" "array") "a,b")
+                   ".a,b"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "matrix" "true" "array") "a,b")
+                   ";id=a;id=b"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "matrix" "false" "array") "a,b")
+                   ";id=a,b"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "matrix" "true" "string") "5")
+                   ";id=5"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "simple" "true" "object") "x=1,y=2")
+                   "x=1,y=2"))
+    (should (equal (heks/openapi--path-text nil (funcall parameter "simple" "false" "object") "x=1,y=2")
+                   "x,1,y,2"))))
+
+(ert-deftest heks/openapi/a-challenge-is-the-one-the-standard-gives ()
+  ;; RFC 7636, appendix B.
+  (should (equal (heks/openapi--pkce-challenge "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+                 "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"))
+  (should-not (equal (heks/openapi--random-text 32) (heks/openapi--random-text 32)))
+  (should (string-match-p "\\`[A-Za-z0-9_-]\\{43\\}\\'" (heks/openapi--random-text 32))))
+
+(ert-deftest heks/openapi/a-token-request-says-who-is-asking-and-hides-it ()
+  (let ((with-secret (heks/openapi--token-request "https://p.test/token" '(("grant_type" "x")) "id" "s3"))
+        (public (heks/openapi--token-request "https://p.test/token" '(("grant_type" "x")) "id" "")))
+    (should (equal (cdr (assoc "Authorization" (plist-get with-secret :headers)))
+                   (concat "Basic " (base64-encode-string "id:s3"))))
+    (should (equal (plist-get with-secret :body) "grant_type=x"))
+    (should (member "Authorization" (plist-get with-secret :secrets)))
+    (should-not (assoc "Authorization" (plist-get public :headers)))
+    (should (equal (plist-get public :body) "grant_type=x&client_id=id"))))
+
+(defun heks-ert--serve (handler)
+  "Start an HTTP server on 127.0.0.1 answering each request with HANDLER's value.
+
+HANDLER gets the request as text, body included, and returns the answer
+as (STATUS CONTENT-TYPE BODY).  The server is returned; its port is its
+`:service'."
+  (make-network-process
+   :name "heks-ert-serve" :server t :host "127.0.0.1" :service t
+   :family 'ipv4 :noquery t
+   :filter (lambda (process input)
+             (let ((seen (concat (process-get process 'seen) input)))
+               (process-put process 'seen seen)
+               (when (string-match "\r\n\r\n" seen)
+                 (let ((length (if (string-match "[Cc]ontent-[Ll]ength: *\\([0-9]+\\)" seen)
+                                   (string-to-number (match-string 1 seen)) 0)))
+                   (when (>= (- (length seen) (match-end 0)) length)
+                     (pcase-let ((`(,status ,type ,body) (funcall handler seen)))
+                       (process-send-string
+                        process
+                        (format "HTTP/1.1 %d X\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                                status type (string-bytes body) body))
+                       (delete-process process)))))))))
+
+(defun heks-ert--wait (predicate &optional seconds)
+  "Let Emacs run until PREDICATE is true, for at most SECONDS (5)."
+  (let ((deadline (+ (float-time) (or seconds 5))))
+    (while (and (not (funcall predicate)) (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    (funcall predicate)))
+
+(ert-deftest heks/openapi/a-client-credentials-token-is-fetched ()
+  (let* ((seen nil)
+         (server (heks-ert--serve
+                  (lambda (request)
+                    (setq seen request)
+                    '(200 "application/json" "{\"access_token\":\"TOK\",\"expires_in\":60}"))))
+         (result nil))
+    (unwind-protect
+        (progn
+          (heks/openapi--fetch-token
+           (format "http://127.0.0.1:%d/token" (process-contact server :service))
+           '(("grant_type" "client_credentials") ("scope" "read write")) "id" "s3"
+           (lambda (token) (setq result token)))
+          (should (heks-ert--wait (lambda () result)))
+          (should (equal result '("TOK" . 60)))
+          (should (string-match-p "^POST /token" seen))
+          (should (string-match-p "grant_type=client_credentials&scope=read%20write" seen))
+          (should (string-match-p "Authorization: Basic aWQ6czM=" seen)))
+      (delete-process server))))
+
+(ert-deftest heks/openapi/a-refused-token-says-why ()
+  (let* ((server (heks-ert--serve
+                  (lambda (_) '(400 "application/json" "{\"error\":\"invalid_client\",\"error_description\":\"Bad secret\"}"))))
+         (result nil))
+    (unwind-protect
+        (progn
+          (heks/openapi--fetch-token
+           (format "http://127.0.0.1:%d/token" (process-contact server :service))
+           '(("grant_type" "client_credentials")) "id" "no" (lambda (token) (setq result token)))
+          (should (heks-ert--wait (lambda () result)))
+          (should (eq (car result) :error))
+          (should (string-match-p "Bad secret" (cdr result))))
+      (delete-process server))))
+
+(ert-deftest heks/openapi/an-authorization-code-is-exchanged-with-the-proof-of-the-verifier ()
+  (let* ((token-request nil)
+         (authorize-url nil)
+         (token-server (heks-ert--serve
+                        (lambda (request)
+                          (setq token-request request)
+                          '(200 "application/json" "{\"access_token\":\"CODE-TOK\"}"))))
+         (flow (heks/openapi--parse-text
+                (format "{\"authorizationUrl\":\"https://p.test/auth\",\"tokenUrl\":\"http://127.0.0.1:%d/token\"}"
+                        (process-contact token-server :service))
+                t))
+         (result nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'browse-url)
+                   ;; The reader's browser: approves, and is sent back.
+                   (lambda (url &rest _)
+                     (setq authorize-url url)
+                     (let* ((query (url-parse-query-string (cdr (url-path-and-query (url-generic-parse-url url)))))
+                            (redirect (cadr (assoc "redirect_uri" query)))
+                            (state (cadr (assoc "state" query))))
+                       (run-at-time 0.05 nil
+                                    (lambda ()
+                                      (url-retrieve (format "%s?code=THECODE&state=%s" redirect state)
+                                                    #'ignore nil t)))))))
+          (heks/openapi--authorization-code flow "cid" "" '("read") (lambda (token) (setq result token)))
+          (should (heks-ert--wait (lambda () result)))
+          (should (equal result '("CODE-TOK")))
+          (let* ((query (url-parse-query-string (cdr (url-path-and-query (url-generic-parse-url authorize-url)))))
+                 (challenge (cadr (assoc "code_challenge" query))))
+            (should (equal (cadr (assoc "code_challenge_method" query)) "S256"))
+            (should (equal (cadr (assoc "scope" query)) "read"))
+            ;; The token request carries the verifier whose hash was announced.
+            (should (string-match "code_verifier=\\([^&]+\\)" token-request))
+            (should (equal (heks/openapi--pkce-challenge (match-string 1 token-request)) challenge))
+            (should (string-match-p "grant_type=authorization_code" token-request))
+            (should (string-match-p "code=THECODE" token-request))))
+      (delete-process token-server))))
+
+(ert-deftest heks/openapi/an-answer-with-another-state-is-refused ()
+  (let* ((called nil)
+         (flow (heks/openapi--parse-text
+                "{\"authorizationUrl\":\"https://p.test/auth\",\"tokenUrl\":\"http://127.0.0.1:1/token\"}" t))
+         (result nil))
+    (cl-letf (((symbol-function 'browse-url)
+               (lambda (url &rest _)
+                 (let* ((query (url-parse-query-string (cdr (url-path-and-query (url-generic-parse-url url)))))
+                        (redirect (cadr (assoc "redirect_uri" query))))
+                   (run-at-time 0.05 nil
+                                (lambda ()
+                                  (url-retrieve (format "%s?code=X&state=forged" redirect) #'ignore nil t)))))))
+      (heks/openapi--authorization-code flow "cid" "" nil (lambda (token) (setq called t result token)))
+      (should (heks-ert--wait (lambda () called)))
+      (should (eq (car result) :error))
+      (should (string-match-p "state" (cdr result))))))
+
+(defconst heks-ert--auth-spec
+  (concat
+   "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"A\",\"version\":\"1\"},"
+   "\"paths\":{\"/h\":{\"get\":{\"security\":[{\"hk\":[]}],\"responses\":{\"200\":{\"description\":\"ok\"}}}},"
+   "\"/c\":{\"get\":{\"security\":[{\"ck\":[]}],\"responses\":{\"200\":{\"description\":\"ok\"}}}},"
+   "\"/b\":{\"get\":{\"security\":[{\"basic\":[]}],\"responses\":{\"200\":{\"description\":\"ok\"}}}},"
+   "\"/t\":{\"get\":{\"security\":[{\"bearer\":[]}],\"responses\":{\"200\":{\"description\":\"ok\"}}}},"
+   "\"/both\":{\"get\":{\"security\":[{\"hk\":[],\"bearer\":[]}],\"responses\":{\"200\":{\"description\":\"ok\"}}}}},"
+   "\"components\":{\"securitySchemes\":{"
+   "\"hk\":{\"type\":\"apiKey\",\"in\":\"header\",\"name\":\"X-Key\"},"
+   "\"ck\":{\"type\":\"apiKey\",\"in\":\"cookie\",\"name\":\"sid\"},"
+   "\"basic\":{\"type\":\"http\",\"scheme\":\"basic\"},"
+   "\"bearer\":{\"type\":\"http\",\"scheme\":\"bearer\"}}}}")
+  "A specification with one operation for each way of sending a credential.")
+
+(ert-deftest heks/openapi/every-kind-of-credential-reaches-the-server ()
+  (let* ((seen nil)
+         (server (heks-ert--serve (lambda (request) (setq seen request) '(200 "text/plain" "ok"))))
+         (base (format "http://127.0.0.1:%d" (process-contact server :service))))
+    (unwind-protect
+        (heks-ert--with-spec-text heks-ert--auth-spec
+          (let ((spec (heks/openapi-parse)))
+            (dolist (case `(("/h" (("hk" . "KEY1")) "X-Key: KEY1")
+                            ("/c" (("ck" . "SESS")) "Cookie: sid=SESS")
+                            ("/b" (("basic" . "u:p")) "Authorization: Basic dTpw")
+                            ("/t" (("bearer" . "TOK")) "Authorization: Bearer TOK")
+                            ;; Two schemes of one requirement are both sent.
+                            ("/both" (("hk" . "K2") ("bearer" . "T2")) "X-Key: K2")))
+              (setq seen nil)
+              (let* ((operation (heks/openapi--find-operation spec (nth 0 case) "get"))
+                     (request (heks/openapi-build-request spec operation :base base
+                                                          :credentials (nth 1 case)))
+                     (answer nil))
+                (heks/openapi--send request (lambda (response) (setq answer response)))
+                (should (heks-ert--wait (lambda () answer)))
+                (should (= (plist-get answer :status) 200))
+                (should (string-match-p (regexp-quote (nth 2 case)) seen))
+                ;; Whatever was sent, it is not shown.
+                (dolist (secret (mapcar #'cdr (nth 1 case)))
+                  (should-not (string-match-p (regexp-quote secret) (heks/openapi--curl-of request))))
+                (when (equal (nth 0 case) "/both")
+                  (should (string-match-p "Authorization: Bearer T2" seen)))))))
+      (delete-process server))))
+
+(ert-deftest heks/openapi/a-browser-that-never-answers-times-out ()
+  (let* ((flow (heks/openapi--parse-text
+                "{\"authorizationUrl\":\"https://p.test/auth\",\"tokenUrl\":\"http://127.0.0.1:1/t\"}" t))
+         (result nil))
+    (cl-letf (((symbol-function 'browse-url) #'ignore))
+      (heks/openapi--authorization-code flow "cid" "" nil (lambda (token) (setq result token)) 0.1)
+      (should (heks-ert--wait (lambda () result)))
+      (should (string-match-p "Timed out" (cdr result))))))
+
+(ert-deftest heks/openapi/authorizing-an-oauth-scheme-keeps-the-token-for-the-preview ()
+  (let* ((server (heks-ert--serve
+                  (lambda (_) '(200 "application/json" "{\"access_token\":\"T-OK\",\"expires_in\":3600}"))))
+         (port (process-contact server :service))
+         (source (generate-new-buffer "oauth.json"))
+         preview)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (setq buffer-file-name (expand-file-name "oauth-ert.json" temporary-file-directory))
+            (insert (format (concat "{\"openapi\":\"3.0.3\",\"info\":{\"title\":\"O\",\"version\":\"1\"},"
+                                    "\"servers\":[{\"url\":\"http://127.0.0.1:%d\"}],\"paths\":{},"
+                                    "\"components\":{\"securitySchemes\":{\"oa\":{\"type\":\"oauth2\",\"flows\":{"
+                                    "\"clientCredentials\":{\"tokenUrl\":\"/token\",\"scopes\":{\"read\":\"Read\"}}}}}}}")
+                            port)))
+          (setq preview (heks/openapi-preview--update source))
+          (with-current-buffer preview
+            (cl-letf (((symbol-function 'completing-read) (lambda (_p choices &rest _) (car choices)))
+                      ((symbol-function 'completing-read-multiple) (lambda (&rest _) '("read")))
+                      ((symbol-function 'read-string) (lambda (&rest _) "client-id"))
+                      ((symbol-function 'read-passwd) (lambda (&rest _) "client-secret")))
+              (heks/openapi-preview-authorize))
+            (should (heks-ert--wait (lambda () heks/openapi-preview--credentials)))
+            (should (equal heks/openapi-preview--credentials '(("oa" . "T-OK"))))
+            (should (cdr (assoc "oa" heks/openapi-preview--expiries)))
+            (should (string-match-p "authorized: oa" (heks/openapi-preview--status-line)))
+            ;; A token that has run out is not used.
+            (setf (alist-get "oa" heks/openapi-preview--expiries nil nil #'equal) (- (float-time) 1))
+            (cl-letf (((symbol-function 'read-passwd) (lambda (&rest _) "")))
+              (should-not (heks/openapi--credential-for "oa")))))
+      (delete-process server)
+      (when (buffer-live-p preview) (kill-buffer preview))
+      (kill-buffer source))))
+
+(ert-deftest heks/openapi/each-specification-has-a-preview-of-its-own ()
+  (let ((buffers nil))
+    (unwind-protect
+        (let ((one (generate-new-buffer "one.json"))
+              (two (generate-new-buffer "two.json")))
+          (with-current-buffer one
+            (setq buffer-file-name "/tmp/a/openapi.json")
+            (insert heks-ert--spec))
+          (with-current-buffer two
+            (setq buffer-file-name "/tmp/b/openapi.json")
+            (insert (string-replace "Pets" "Cats" heks-ert--spec)))
+          (let ((first (heks/openapi-preview--update one))
+                (second (heks/openapi-preview--update two)))
+            (setq buffers (list one two first second))
+            (should-not (eq first second))
+            (should (equal (buffer-name first) "*OpenAPI: Pets (a/openapi.json)*"))
+            (should (equal (buffer-name second) "*OpenAPI: Cats (b/openapi.json)*"))
+            ;; Showing one again reuses its buffer rather than making another.
+            (should (eq first (heks/openapi-preview--update one)))
+            (with-current-buffer first
+              (should (derived-mode-p 'heks/openapi-preview-mode))
+              (should buffer-read-only)
+              ;; Only the headings down to the operations are open at first,
+              ;; and a response is open after one asks for four levels.
+              (goto-char (point-min))
+              (search-forward "GET /pets")
+              (should (invisible-p (save-excursion (search-forward "Responses"))))
+              (heks/openapi-preview-levels 4)
+              (should-not (invisible-p (save-excursion (search-forward "Responses")))))))
+      (mapc (lambda (buffer) (when (buffer-live-p buffer)
+                               (set-buffer-modified-p nil)
+                               (kill-buffer buffer)))
+            buffers))))
 
 ;;
 ;; ====== What a project writes twice ======
@@ -4760,12 +5592,15 @@ sentence alone would leave them to remember which stroke it was."
                              (lambda (program)
                                (and (equal program "mix") "/usr/bin/mix"))))
                     (heks/elixir-format-buffer)
-                    (should (equal command (list "/usr/bin/mix" "format" file)))
+                    ;; Compared as Emacs names them: where the temporary
+                    ;; directory is a symbolic link (macOS) the buffer's file
+                    ;; is the one the link points at.
+                    (should (equal command (list "/usr/bin/mix" "format" (file-truename file))))
                     ;; `mix' is the project's task runner: a subdirectory has
                     ;; no `mix.exs' of its own, and `mix format' run there
                     ;; would not find the project.
-                    (should (equal (file-name-as-directory directory)
-                                   (file-name-as-directory root))))
+                    (should (equal (file-name-as-directory (file-truename directory))
+                                   (file-name-as-directory (file-truename root)))))
                 (set-buffer-modified-p nil)
                 (kill-buffer)))))
       (delete-directory root t))))

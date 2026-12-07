@@ -6,6 +6,7 @@
 <tr><td><code>apiKey</code></td><td>apiKey</td><td>header</td><td>The key of the caller.</td></tr>
 <tr><td><code>bearer</code></td><td>http (bearer)</td><td></td><td></td></tr>
 </tbody></table>
+<p class="headline">Security: <code>apiKey</code></p>
 <h2>pets</h2>
 <p class="tag-description">Everything the store keeps.</p>
 <p class="tag-docs"><a href="https://example.com/guide">The guide</a></p>
@@ -19,16 +20,39 @@
     "name": "Rex",
     "status": "available"
   }
-]</pre><br>application/xml → <code>PetList</code></td></tr><tr><td><code>default</code></td><td>Something went wrong</td><td>application/json → <code>Error</code></td></tr></tbody></table><h3 id="post-/pets"><span style="background:#1f6feb;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">POST</span> <code>/pets</code></h3>
+]</pre><br>application/xml → <code>PetList</code><pre class="example">[
+  {
+    "id": 42,
+    "name": "string",
+    "status": "available",
+    "tag": "string"
+  }
+]</pre></td></tr><tr><td><code>default</code></td><td>Something went wrong</td><td>application/json → <code>Error</code><pre class="example">{
+  "code": 0,
+  "message": "string"
+}</pre></td></tr></tbody></table><h3 id="post-/pets"><span style="background:#1f6feb;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">POST</span> <code>/pets</code></h3>
 <p><strong>Add a pet</strong></p>
 <p class="headline">operationId: createPet</p>
-<p>The pet to add</p><p class="headline">Request body (required)</p><ul><li><code>application/json</code> — <code>NewPet</code></li></ul><table class="properties"><thead><tr><th>Property</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead><tbody>
+<p>The pet to add</p><p class="headline">Request body (required)</p><ul><li><code>application/json</code> — <code>NewPet</code><pre class="example">{
+  "kind": "string",
+  "name": "Rex"
+}</pre></li></ul><table class="properties"><thead><tr><th>Property</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead><tbody>
 <tr><td><code>kind</code></td><td><code>one of</code> <code>string</code>, <code>integer</code></td><td></td><td></td></tr>
 <tr><td><code>name</code></td><td><code>string</code> (example: <code>Rex</code>)</td><td>yes</td><td></td></tr>
-</tbody></table><p class="headline">Responses</p><table><thead><tr><th>Code</th><th>What it returns</th><th></th></tr></thead><tbody><tr><td><code>201</code></td><td>The pet that was created</td><td>application/json → <code>Pet</code></td></tr></tbody></table><h3 id="get-/pets/{petId}"><span style="background:#1f8b4c;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">GET</span> <code>/pets/{petId}</code></h3>
+</tbody></table><p class="headline">Responses</p><table><thead><tr><th>Code</th><th>What it returns</th><th></th></tr></thead><tbody><tr><td><code>201</code></td><td>The pet that was created</td><td>application/json → <code>Pet</code><pre class="example">{
+  "id": 42,
+  "name": "string",
+  "status": "available",
+  "tag": "string"
+}</pre></td></tr></tbody></table><h3 id="get-/pets/{petId}"><span style="background:#1f8b4c;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">GET</span> <code>/pets/{petId}</code></h3>
 <p><strong>One pet</strong></p>
 <p class="headline">operationId: getPet</p>
-<p class="headline">Parameters</p><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th></th></tr></thead><tbody><tr><td><code>petId</code></td><td>path</td><td><code>string</code></td><td>yes</td><td>The identity of the pet</td></tr></tbody></table><p class="headline">Responses</p><table><thead><tr><th>Code</th><th>What it returns</th><th></th></tr></thead><tbody><tr><td><code>200</code></td><td>The pet</td><td>application/json → <code>Pet</code></td></tr></tbody></table><h3 id="delete-/pets/{petId}"><span style="background:#c4342a;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">DELETE</span> <code>/pets/{petId}</code> <em>(deprecated)</em></h3>
+<p class="headline">Parameters</p><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th></th></tr></thead><tbody><tr><td><code>petId</code></td><td>path</td><td><code>string</code></td><td>yes</td><td>The identity of the pet</td></tr></tbody></table><p class="headline">Responses</p><table><thead><tr><th>Code</th><th>What it returns</th><th></th></tr></thead><tbody><tr><td><code>200</code></td><td>The pet</td><td>application/json → <code>Pet</code><pre class="example">{
+  "id": 42,
+  "name": "string",
+  "status": "available",
+  "tag": "string"
+}</pre></td></tr></tbody></table><h3 id="delete-/pets/{petId}"><span style="background:#c4342a;color:#fff;font-weight:700;font-size:0.78em;padding:0.2em 0.55em;border-radius:5px;letter-spacing:0.04em">DELETE</span> <code>/pets/{petId}</code> <em>(deprecated)</em></h3>
 <p><strong>Remove a pet</strong></p>
 <p class="headline">operationId: deletePet</p>
 <p class="headline">Parameters</p><table><thead><tr><th>Name</th><th>In</th><th>Type</th><th>Required</th><th></th></tr></thead><tbody><tr><td><code>petId</code></td><td>path</td><td><code>string</code></td><td>yes</td><td>The identity of the pet</td></tr></tbody></table><p class="headline">Responses</p><table><thead><tr><th>Code</th><th>What it returns</th><th></th></tr></thead><tbody><tr><td><code>204</code></td><td>The pet is gone</td><td></td></tr></tbody></table><h2>Schemas</h2>
@@ -53,3 +77,9 @@
 <tr><td><code>tag</code></td><td><code>string</code></td><td></td><td>A label, if it has one.</td></tr>
 </tbody></table><h3><code>PetList</code></h3>
 <p><code>array</code> of <code>Pet</code></p>
+<table class="properties"><thead><tr><th>Property</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead><tbody>
+<tr><td><code>[].id</code></td><td><code>integer</code> (int64) (example: <code>42</code>)</td><td></td><td></td></tr>
+<tr><td><code>[].name</code></td><td><code>string</code></td><td>yes</td><td>What the pet is called.</td></tr>
+<tr><td><code>[].status</code></td><td><code>string</code> — one of <code>available</code>, <code>pending</code>, <code>sold</code> (default: <code>available</code>)</td><td></td><td></td></tr>
+<tr><td><code>[].tag</code></td><td><code>string</code></td><td></td><td>A label, if it has one.</td></tr>
+</tbody></table>

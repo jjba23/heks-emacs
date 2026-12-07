@@ -1,0 +1,56 @@
+openapi: 3.0.3
+info: {title: Orders, version: "2.1", description: "Orders API.\n\n## Notes\n\nSee `POST /orders`."}
+servers: [{url: "https://api.example.com/"}]
+security: [{bearer: []}]
+tags:
+  - {name: zeta, description: Z first}
+  - {name: alpha}
+paths:
+  /orders:
+    parameters:
+      - {name: X-Trace, in: header, schema: {type: string}}
+    post:
+      tags: [alpha]
+      summary: Create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewOrder'}
+            examples:
+              small: {summary: A small one, value: {sku: A1, qty: 1}}
+              big: {value: {sku: B2, qty: 100}}
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: {description: Where it is, schema: {type: string}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/Order'}}
+        '4XX': {description: Bad}
+      security: []
+  /zeta:
+    get:
+      tags: [zeta]
+      responses: {'200': {description: ok}}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    NewOrder:
+      type: object
+      required: [sku]
+      properties:
+        sku: {type: string}
+        qty: {type: integer, nullable: true}
+        meta: {type: object, additionalProperties: {type: string}}
+        address: {$ref: '#/components/schemas/Address'}
+    Address:
+      type: object
+      properties: {city: {type: string}}
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/NewOrder'
+        - type: object
+          properties:
+            id: {type: string, readOnly: true}

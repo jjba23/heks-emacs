@@ -195,37 +195,165 @@ is not the document's, so anything that is shown -- or compared with a
 file, as the golden renderings are -- is read in a defined order."
   (sort (if (hash-table-p mapping) (hash-table-keys mapping) nil) #'string<))
 
+(defun heks/openapi--parse-text (text json)
+  "Return TEXT, a document in JSON or else YAML, as a table keyed by string."
+  (heks/openapi--string-keys
+   (if json
+       (with-temp-buffer
+         (insert text)
+         (goto-char (point-min))
+         (json-parse-buffer :object-type 'hash-table
+                            :array-type 'list
+                            :null-object nil
+                            :false-object :false))
+     (require 'yaml)
+     ;; `object-key-type' is a string rather than the default symbol
+     ;; for two reasons: a key is text, and a symbol would be
+     ;; interned -- a specification would fill the obarray with the
+     ;; names of its paths.
+     (yaml-parse-string text
+                        :object-type 'hash-table
+                        :object-key-type 'string
+                        :sequence-type 'list
+                        :null-object nil
+                        :false-object :false))))
+
 (defun heks/openapi-parse (&optional buffer)
   "Return BUFFER's specification as a table, or nil when it cannot be read.
 
 The table is keyed by string, and holds lists where the document writes
-sequences, whichever of the two languages it is written in."
+sequences, whichever of the two languages it is written in.  A `$ref' to
+another file is followed when the buffer has a file to be relative to:
+see `heks/openapi--bundle'."
   (with-current-buffer (or buffer (current-buffer))
     (condition-case err
-        (heks/openapi--string-keys
-         (if (heks/openapi-json-p)
-             (save-excursion
-               (goto-char (point-min))
-               (json-parse-buffer :object-type 'hash-table
-                                  :array-type 'list
-                                  :null-object nil
-                                  :false-object :false))
-           (require 'yaml)
-           ;; `object-key-type' is a string rather than the default symbol
-           ;; for two reasons: a key is text, and a symbol would be
-           ;; interned -- a specification would fill the obarray with the
-           ;; names of its paths.
-           (yaml-parse-string (buffer-string)
-                              :object-type 'hash-table
-                              :object-key-type 'string
-                              :sequence-type 'list
-                              :null-object nil
-                              :false-object :false)))
+        (let ((spec (heks/openapi--parse-text (buffer-string) (heks/openapi-json-p))))
+          (if (and buffer-file-name (heks/openapi--external-refs-p spec))
+              (heks/openapi--bundle spec buffer-file-name)
+            spec))
       (error
        (message "This is not readable as %s: %s"
                 (if (heks/openapi-json-p) "JSON" "YAML")
                 (error-message-string err))
        nil))))
+
+;;;
+;;; References to other files
+;;;
+
+;; A large API is written as many files: `$ref: schemas/pet.yaml' or
+;; `$ref: common.yaml#/components/schemas/Error'.  Everything below reads
+;; one document, so the files are bundled into it first, the way `redocly
+;; bundle' does: what a reference to `#/components/<section>/<name>' of
+;; another file points at is moved into this document's own components --
+;; keeping its name, so it is still a link in the outline and a name in a
+;; table -- and any other reference is replaced by what it points at.
+;; What was loaded is never written anywhere, and a reference that is a URL,
+;; an absolute path or not a JSON or YAML file is left alone: a document
+;; does not get to choose what this reads.
+
+(defun heks/openapi--external-ref-p (reference)
+  "Return whether REFERENCE names another file, which this may read."
+  (and (stringp reference)
+       (not (string-prefix-p "#" reference))
+       (not (string-match-p "\\`[A-Za-z][A-Za-z0-9+.-]*:" reference))
+       (not (file-name-absolute-p reference))
+       (not (string-prefix-p "~" reference))
+       (string-match-p "\\.\\(?:json\\|ya?ml\\)\\(?:#\\|\\'\\)" reference)))
+
+(defun heks/openapi--external-refs-p (value)
+  "Return whether VALUE holds a `$ref' to another file."
+  (cond ((hash-table-p value)
+         (or (heks/openapi--external-ref-p (gethash "$ref" value))
+             (seq-some #'heks/openapi--external-refs-p (hash-table-values value))))
+        ((consp value) (seq-some #'heks/openapi--external-refs-p value))))
+
+(defun heks/openapi--read-document (file)
+  "Return the document in FILE as a table, or nil when it cannot be read."
+  (when (file-regular-p file)
+    (condition-case err
+        (heks/openapi--parse-text
+         (with-temp-buffer (insert-file-contents file) (buffer-string))
+         (string-match-p "\\.json\\'" file))
+      (error (message "Cannot read %s: %s" file (error-message-string err)) nil))))
+
+(defun heks/openapi--bundle (spec file)
+  "Return SPEC, read from FILE, with the references to other files followed."
+  (let* ((documents (make-hash-table :test #'equal))
+         (moved (make-hash-table :test #'equal))
+         (inlined (make-hash-table :test #'equal))
+         (main (file-truename file))
+         (components (or (gethash "components" spec)
+                         (puthash "components" (make-hash-table :test #'equal) spec))))
+    (puthash main spec documents)
+    (cl-labels
+        ((document (path)
+           (or (gethash path documents)
+               (puthash path (or (heks/openapi--read-document path) :unreadable) documents)))
+         (pointer-key (path pointer) (concat path (or pointer "")))
+         (unique-name (section name)
+           (let ((table (or (gethash section components)
+                            (puthash section (make-hash-table :test #'equal) components)))
+                 (candidate name) (n 1))
+             (while (gethash candidate table)
+               (setq n (1+ n) candidate (format "%s-%d" name n)))
+             candidate))
+         (follow (reference root-path depth)
+           ;; The new value of a reference met in the document at ROOT-PATH,
+           ;; or nil to leave it as it is.
+           (let* ((split (string-match "#" reference))
+                  (name (if split (substring reference 0 split) reference))
+                  (pointer (and split (substring reference split)))
+                  (path (if (string-empty-p name)
+                            root-path
+                          (file-truename
+                           (expand-file-name name (file-name-directory root-path)))))
+                  (doc (and (or (string-empty-p name) (heks/openapi--external-ref-p name))
+                            (document path))))
+             (cond
+              ((or (null doc) (eq doc :unreadable) (> depth 20)) nil)
+              ((eq doc spec) (and pointer
+                                  (let ((table (make-hash-table :test #'equal)))
+                                    (puthash "$ref" pointer table) table)))
+              (t
+               (let* ((key (pointer-key path pointer))
+                      (target (if pointer (heks/openapi--ref-get doc pointer) doc)))
+                 (or (gethash key moved)
+                     (gethash key inlined)
+                     (when target
+                       (if (and pointer
+                                (string-match "\\`#/components/\\([^/]+\\)/\\([^/]+\\)\\'" pointer))
+                           (let* ((section (match-string 1 pointer))
+                                  (base (match-string 2 pointer))
+                                  (chosen (unique-name section base))
+                                  (reference-table (make-hash-table :test #'equal)))
+                             (puthash "$ref" (format "#/components/%s/%s" section chosen)
+                                      reference-table)
+                             (puthash key reference-table moved)
+                             (let ((table (gethash section components)))
+                               (puthash chosen target table)
+                               (puthash chosen (walk target path (1+ depth)) table))
+                             reference-table)
+                         (let ((value (walk target path (1+ depth))))
+                           (puthash key value inlined)
+                           value)))))))))
+         (walk (value path depth)
+           (cond
+            ((hash-table-p value)
+             (let ((reference (gethash "$ref" value)))
+               (or (and (stringp reference)
+                        (or (heks/openapi--external-ref-p reference)
+                            (not (equal path main)))
+                        (not (string-match-p "\\`[A-Za-z][A-Za-z0-9+.-]*:" reference))
+                        (follow reference path depth))
+                   (progn
+                     (dolist (key (hash-table-keys value))
+                       (puthash key (walk (gethash key value) path depth) value))
+                     value))))
+            ((consp value) (mapcar (lambda (item) (walk item path depth)) value))
+            (t value))))
+      (walk spec main 0)
+      spec)))
 
 (defun heks/openapi--ref-get (spec reference)
   "Return what the JSON REFERENCE (`#/components/schemas/Name') points at."
@@ -256,11 +384,11 @@ sequences, whichever of the two languages it is written in."
 ;; ====== The operations ======
 ;;;
 
-(defun heks/openapi-operations (spec)
-  "Return the operations of SPEC.
+(defun heks/openapi-operations (spec &optional section)
+  "Return the operations of SPEC, under SECTION: `paths' unless `webhooks'.
 
 Each one is a plist: :path, :method, :operation, :item (the path item it
-was written under) and :tags."
+was written under) and :tags.  For a webhook :path is its name."
   (let ((operations nil))
     (maphash
      (lambda (path item)
@@ -274,7 +402,7 @@ was written under) and :tags."
                                    (heks/openapi-get value "tags")))
                       operations)))
             item))))
-     (or (heks/openapi-get spec "paths") (make-hash-table :test #'equal)))
+     (or (heks/openapi-get spec (or section "paths")) (make-hash-table :test #'equal)))
     ;; A mapping has no order, so the document's own is imposed here: by
     ;; path, and by the order the methods are written above.  The page and
     ;; the menu are then the same on every run, which is what lets their
@@ -615,8 +743,15 @@ JSON and one other serialisation has to show both, in a defined order."
             (list media-type
                   (heks/openapi--schema-html
                    spec (heks/openapi-get (gethash media-type content) "schema"))
-                  (heks/openapi--content-example
-                   spec (gethash media-type content))))
+                  (mapconcat
+                   (lambda (example)
+                     (concat (if (car example)
+                                 (format "<p class=\"headline\">Example %s</p>"
+                                         (heks/openapi--html-text (car example)))
+                               "")
+                             (heks/openapi--example-html (cdr example))))
+                   (heks/openapi--media-examples spec (gethash media-type content))
+                   "")))
           (heks/openapi--sorted-keys content)))
 
 (defun heks/openapi--schema-html (spec schema &optional depth)
@@ -679,6 +814,10 @@ as an example."
                               (format "<code>%s</code>" (heks/openapi--html-text name)))
                             (heks/openapi--sorted-keys properties))
                     ", ")))
+          ((hash-table-p (funcall get "additionalProperties"))
+           (format "<code>map</code> of %s"
+                   (heks/openapi--schema-html
+                    spec (funcall get "additionalProperties") (1+ depth))))
           (type (format "<code>%s</code>%s" (heks/openapi--html-text type)
                         (if schema-format
                             (format " (%s)" (heks/openapi--html-text schema-format))
@@ -696,7 +835,12 @@ as an example."
            (format " (default: <code>%s</code>)"
                    (heks/openapi--html-text default)))
          (if (null example) ""
-           (format " (example: <code>%s</code>)" (heks/openapi--html-text example))))))))
+           (format " (example: <code>%s</code>)" (heks/openapi--html-text example)))
+         (heks/openapi--schema-notes get #'heks/openapi--html-code))))))
+
+(defun heks/openapi--html-code (value)
+  "Return VALUE as escaped inline code."
+  (format "<code>%s</code>" (heks/openapi--html-text value)))
 
 (defun heks/openapi--required-names (schema)
   "Return the properties SCHEMA says are required, as text."
@@ -711,30 +855,23 @@ A reader who is shown `object with a, b, c' asks what `a' is; this is the
 answer, one row per property, with its type, whether the document requires
 it, and what it is for.  DEPTH stops an object that holds itself from
 holding itself forever."
-  (let* ((depth (or depth 0))
-         (resolved (heks/openapi--resolve spec schema))
-         (properties (and (hash-table-p resolved)
-                          (heks/openapi-get resolved "properties")))
-         (required (heks/openapi--required-names resolved)))
-    (if (or (not (hash-table-p properties))
-            (> depth 2)
-            (zerop (hash-table-count properties)))
+  (let ((rows (heks/openapi--schema-rows spec schema)))
+    (if (null rows)
         ""
       (concat
        "<table class=\"properties\"><thead><tr><th>Property</th><th>Type</th>"
        "<th>Required</th><th>What it is</th></tr></thead><tbody>\n"
        (mapconcat
-        (lambda (name)
-          (let ((property (heks/openapi--resolve spec (gethash name properties))))
+        (lambda (row)
+          (let ((property (heks/openapi--resolve spec (nth 1 row))))
             (format "<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td></tr>"
-                    (heks/openapi--html-text name)
-                    (heks/openapi--schema-html spec property (1+ depth))
-                    (if (member (heks/openapi--key-text name) required) "yes" "")
+                    (heks/openapi--html-text (nth 0 row))
+                    (heks/openapi--schema-html spec (nth 1 row) (1+ (or depth 0)))
+                    (if (nth 2 row) "yes" "")
                     (heks/openapi--html-text
                      (and (hash-table-p property)
                           (heks/openapi-get property "description"))))))
-        (heks/openapi--sorted-keys properties)
-        "\n")
+        rows "\n")
        "\n</tbody></table>"))))
 
 (defun heks/openapi--json (value &optional indent)
@@ -795,6 +932,10 @@ the shape of the thing, because an example that has to be read as
 
 (defun heks/openapi--content-example (spec media)
   "Return the example the MEDIA entry of a body or a response shows."
+  (heks/openapi--example-html (heks/openapi--example-value spec media)))
+
+(defun heks/openapi--example-value (spec media)
+  "Return the example value the MEDIA entry of a body or a response holds."
   (let* ((media (heks/openapi--resolve spec media))
          (example (and (hash-table-p media) (heks/openapi-get media "example")))
          (examples (and (hash-table-p media) (heks/openapi-get media "examples")))
@@ -805,7 +946,7 @@ the shape of the thing, because an example that has to be read as
     (when (hash-table-p value)
       ;; An `examples' entry is an object with a value of its own.
       (setq value (or (heks/openapi-get value "value") value)))
-    (heks/openapi--example-html value)))
+    value))
 
 (defun heks/openapi--parameters-html (spec parameters)
   "Return a table of the PARAMETERS of an operation of SPEC."
@@ -850,16 +991,42 @@ the shape of the thing, because an example that has to be read as
                           (and (hash-table-p response)
                                (heks/openapi-get response "description")))
                          (string-join
-                          (mapcar (lambda (entry)
-                                    (concat
-                                     (format "%s → %s"
-                                             (heks/openapi--html-text (nth 0 entry))
-                                             (nth 1 entry))
-                                     (nth 2 entry)))
-                                  (heks/openapi--media-entries spec content))
+                          (append
+                           (mapcar (lambda (entry)
+                                     (concat
+                                      (format "%s → %s"
+                                              (heks/openapi--html-text (nth 0 entry))
+                                              (nth 1 entry))
+                                      (nth 2 entry)))
+                                   (heks/openapi--media-entries spec content))
+                           (heks/openapi--response-extras-html spec response))
                           "<br>"))))
              (heks/openapi--sorted-keys responses)))
      "</tbody></table>")))
+
+(defun heks/openapi--response-extras-html (spec response)
+  "Return what RESPONSE of SPEC says beyond its body: its headers and links."
+  (let ((headers (and (hash-table-p response) (heks/openapi-get response "headers")))
+        (links (and (hash-table-p response) (heks/openapi-get response "links"))))
+    (append
+     (and (hash-table-p headers)
+          (mapcar (lambda (name)
+                    (let ((header (heks/openapi--resolve spec (gethash name headers))))
+                      (format "Header <code>%s</code>: %s %s" (heks/openapi--html-text name)
+                              (heks/openapi--schema-html
+                               spec (and (hash-table-p header) (heks/openapi-get header "schema")))
+                              (heks/openapi--html-text
+                               (and (hash-table-p header) (heks/openapi-get header "description"))))))
+                  (heks/openapi--sorted-keys headers)))
+     (and (hash-table-p links)
+          (mapcar (lambda (name)
+                    (let ((link (heks/openapi--resolve spec (gethash name links))))
+                      (format "Link <code>%s</code> → <code>%s</code>" (heks/openapi--html-text name)
+                              (heks/openapi--html-text
+                               (and (hash-table-p link)
+                                    (or (heks/openapi-get link "operationId")
+                                        (heks/openapi-get link "operationRef")))))))
+                  (heks/openapi--sorted-keys links))))))
 
 (defun heks/openapi--body-schema (spec body)
   "Return the schema of the first media type of BODY, resolved through SPEC."
@@ -923,11 +1090,54 @@ the shape of the thing, because an example that has to be read as
      (when description (format "<p>%s</p>\n" (heks/render--escape description)))
      (when identifier
        (format "<p class=\"headline\">operationId: %s</p>\n" (heks/render--escape identifier)))
+     (let ((security (heks/openapi-get operation-value "security" :missing)))
+       (unless (eq security :missing)
+         (format "<p class=\"headline\">Security: %s</p>\n"
+                 (heks/openapi--security-text security #'heks/openapi--html-code))))
+     (let ((servers (heks/openapi--operation-servers operation)))
+       (when servers
+         (format "<p class=\"headline\">Servers: %s</p>\n"
+                 (string-join (mapcar #'heks/openapi--html-code servers) ", "))))
      (when parameters
        (concat "<p class=\"headline\">Parameters</p>" (heks/openapi--parameters-html spec parameters)))
      (heks/openapi--body-html spec (heks/openapi-get operation-value "requestBody"))
      (concat "<p class=\"headline\">Responses</p>"
-             (heks/openapi--responses-html spec (heks/openapi-get operation-value "responses"))))))
+             (heks/openapi--responses-html spec (heks/openapi-get operation-value "responses")))
+     (heks/openapi--callbacks-html spec (heks/openapi-get operation-value "callbacks")))))
+
+(defun heks/openapi--callbacks-html (spec callbacks)
+  "Return the CALLBACKS of an operation of SPEC: what the API sends, and to where."
+  (if (not (hash-table-p callbacks))
+      ""
+    (concat
+     "<p class=\"headline\">Callbacks</p><ul>"
+     (mapconcat
+      (lambda (name)
+        (let ((callback (heks/openapi--resolve spec (gethash name callbacks))))
+          (mapconcat
+           (lambda (expression)
+             (let ((item (heks/openapi--resolve spec (gethash expression callback))))
+               (mapconcat
+                (lambda (method)
+                  (let* ((value (gethash method item))
+                         (body (and (hash-table-p value)
+                                    (heks/openapi--resolve
+                                     spec (heks/openapi-get value "requestBody")))))
+                    (format "<li><strong>%s</strong>: %s <code>%s</code> — %s</li>"
+                            (heks/openapi--html-text name) (upcase method)
+                            (heks/openapi--html-text expression)
+                            (mapconcat (lambda (entry) (concat (nth 1 entry) (nth 2 entry)))
+                                       (heks/openapi--media-entries
+                                        spec (and (hash-table-p body)
+                                                  (heks/openapi-get body "content")))
+                                       ""))))
+                (seq-filter (lambda (key) (and (member key heks/openapi-methods)
+                                               (hash-table-p (gethash key item))))
+                            (heks/openapi--sorted-keys item))
+                "")))
+           (and (hash-table-p callback) (heks/openapi--sorted-keys callback)) "")))
+      (heks/openapi--sorted-keys callbacks) "")
+     "</ul>")))
 
 (defun heks/openapi--schemas-html (spec)
   "Return the schemas SPEC defines, as a section."
@@ -1077,16 +1287,10 @@ let in."
         (format "<pre class=\"plain\">%s</pre>"
                 (heks/render--escape (buffer-string))))
        (t
-        ;; Operations come out grouped by their first tag, which is what
-        ;; the specification's `tags' list is for.
-        (dolist (operation operations)
-          (let ((tag (or (car (plist-get operation :tags)) "untagged")))
-            (let ((entry (assoc tag tags)))
-              (unless entry
-                (setq entry (cons tag nil))
-                (push entry tags))
-              (setcdr entry (append (cdr entry) (list operation))))))
-        (setq tags (nreverse tags))
+        ;; Operations come out grouped by their first tag, in the order the
+        ;; specification's `tags' list declares them.
+        (setq tags (heks/openapi--org-tags
+                    operations (heks/openapi--declared-tag-names spec)))
         (concat
          (format "<h1>%s %s</h1>\n" (heks/openapi--html-text title)
                  (if version
@@ -1114,6 +1318,11 @@ let in."
                        "</ul>")
              ""))
          (heks/openapi--security-html spec)
+         (if (heks/openapi-get spec "security")
+             (format "<p class=\"headline\">Security: %s</p>\n"
+                     (heks/openapi--security-text (heks/openapi-get spec "security")
+                                                  #'heks/openapi--html-code))
+           "")
          (apply #'concat
                 (mapcar (lambda (entry)
                           (concat
@@ -1125,14 +1334,1897 @@ let in."
                                             (heks/openapi--operation-html spec operation))
                                           (cdr entry)))))
                         tags))
+         (let ((hooks (heks/openapi-operations spec "webhooks")))
+           (if hooks
+               (concat "<h2>Webhooks</h2>\n"
+                       (mapconcat (lambda (operation)
+                                    (heks/openapi--operation-html spec operation))
+                                  hooks ""))
+             ""))
          (heks/openapi--schemas-html spec)))))))
 
+(defun heks/openapi--declared-tag-names (spec)
+  "Return the names of the tags SPEC declares, in its order."
+  (delq nil (mapcar (lambda (entry)
+                      (and (hash-table-p entry)
+                           (heks/openapi-text (heks/openapi-get entry "name"))))
+                    (heks/openapi-seq (heks/openapi-get spec "tags")))))
+
+;;
+;; ====== Reading it: the Org outline ======
+;;;
+
+;; The HTML page above is what `C-c r p' and the browser show.  The view
+;; below is for reading inside Emacs, and it is Org rather than HTML for
+;; the reasons one reads a specification at all: it is long, so it has to
+;; fold; it is looked through, so it has to be navigable by heading, by
+;; imenu and by search; and its descriptions are Markdown, which Org already
+;; has a converter for.  One buffer per specification, so two can be read
+;; side by side.
+
+(declare-function heks/markdown-fragment-to-org "heks/import" (text))
+(declare-function org-set-regexps-and-options "org" (&optional tags-only))
+(declare-function org-content "org" (&optional arg))
+(declare-function org-entry-get "org" (epom property &optional inherit literal-nil))
+(declare-function org-find-property "org" (property &optional value))
+(declare-function org-reveal "org" (&optional siblings))
+(declare-function org-cycle-hide-drawers "org-cycle" (state))
+(declare-function org-fold-show-all "org-fold" (&optional types))
+
+(defun heks/openapi--org-markdown (value)
+  "Return VALUE, a Markdown description, as Org paragraphs, or \"\".
+
+A heading in a description would become a heading of the outline and take
+the structure with it, so it is written as a bold line instead."
+  (let ((text (heks/openapi-text value)))
+    (if (or (null text) (string-blank-p text))
+        ""
+      (let ((org (if (fboundp 'heks/markdown-fragment-to-org)
+                     (heks/markdown-fragment-to-org text)
+                   text)))
+        (concat
+         (string-join
+          (named-let walk ((lines (split-string org "\n")) (in-block nil) (out nil))
+            (if (null lines)
+                (nreverse out)
+              (let ((line (car lines)))
+                (walk (cdr lines)
+                      (cond ((string-match-p "\\`[ \t]*#\\+begin" line) t)
+                            ((string-match-p "\\`[ \t]*#\\+end" line) nil)
+                            (t in-block))
+                      (cons (if (and (not in-block)
+                                     (string-match "\\`\\*+ +\\(.*\\)" line))
+                                (format "*%s*" (match-string 1 line))
+                              line)
+                            out)))))
+          "\n")
+         "\n\n")))))
+
+(defun heks/openapi--org-inline (value)
+  "Return VALUE, a Markdown description, as Org text on a single line."
+  (string-join (split-string (string-trim (heks/openapi--org-markdown value)) "[\n\r]+" t)
+               " "))
+
+(defun heks/openapi--org-code (value)
+  "Return VALUE as Org verbatim text, or \"\" when it says nothing."
+  (let ((text (string-trim (replace-regexp-in-string
+                            "[\n\t ]+" " " (or (heks/openapi-text value) "")))))
+    (if (string-empty-p text) "" (format "=%s=" text))))
+
+(defun heks/openapi--org-cell (text)
+  "Return TEXT as one cell of an Org table."
+  (replace-regexp-in-string
+   "|" "\\\\vert{}" (replace-regexp-in-string "[\n\r]+" " " (or text ""))))
+
+(defun heks/openapi--org-table (header rows)
+  "Return an Org table with the HEADER and ROWS, each a list of text, or \"\"."
+  (if (null rows)
+      ""
+    (concat "| " (string-join header " | ") " |\n|-\n"
+            (mapconcat (lambda (row)
+                         (concat "| "
+                                 (string-join (mapcar #'heks/openapi--org-cell row) " | ")
+                                 " |"))
+                       rows "\n")
+            "\n\n")))
+
+(defun heks/openapi--org-block (text &optional lang)
+  "Return TEXT as a code block in LANG, or as an example block without one."
+  (let ((text (replace-regexp-in-string
+               "^\\([ \t]*\\)\\(\\*\\|,\\*\\|#\\+\\|,#\\+\\)" "\\1,\\2" text)))
+    (if lang
+        (format "#+begin_src %s\n%s\n#+end_src\n\n" lang text)
+      (format "#+begin_example\n%s\n#+end_example\n\n" text))))
+
+(defun heks/openapi--org-heading (level text &rest properties)
+  "Return a heading of LEVEL saying TEXT, with PROPERTIES (NAME VALUE ...) hidden."
+  (concat (make-string level ?*) " "
+          (replace-regexp-in-string "[\n\r]+" " " text) "\n"
+          (if (cl-loop for (_name value) on properties by #'cddr thereis value)
+              (concat ":PROPERTIES:\n"
+                      (cl-loop for (name value) on properties by #'cddr
+                               when value concat (format ":%s: %s\n" name value))
+                      ":END:\n")
+            "")))
+
+(defun heks/openapi--org-id (prefix name)
+  "Return the CUSTOM_ID of NAME under PREFIX, with nothing a link cannot hold."
+  (concat prefix "-" (replace-regexp-in-string "[^A-Za-z0-9_.-]" "-" name)))
+
+(defun heks/openapi--schema-sample (spec schema &optional depth)
+  "Return a value that SCHEMA, resolved through SPEC, describes, or nil.
+
+What the document gives as an example, a default or an enum is used; the
+rest is the plainest value of the type, so that every body and response
+has something to show.  DEPTH stops a schema that holds itself."
+  (let ((schema (heks/openapi--resolve spec schema))
+        (depth (or depth 0)))
+    (when (and (hash-table-p schema) (< depth 4))
+      (let ((type (heks/openapi-text (heks/openapi-get schema "type")))
+            (properties (heks/openapi-get schema "properties"))
+            (choices (or (heks/openapi-seq (heks/openapi-get schema "oneOf"))
+                         (heks/openapi-seq (heks/openapi-get schema "anyOf"))))
+            (parts (heks/openapi-seq (heks/openapi-get schema "allOf")))
+            (sample (lambda (part) (heks/openapi--schema-sample spec part (1+ depth)))))
+        (cond
+         ((heks/openapi-get schema "example"))
+         ((heks/openapi-get schema "default"))
+         ((heks/openapi-seq (heks/openapi-get schema "enum"))
+          (car (heks/openapi-seq (heks/openapi-get schema "enum"))))
+         (choices (funcall sample (car choices)))
+         (parts
+          (let ((merged (make-hash-table :test #'equal)))
+            (dolist (part parts merged)
+              (let ((value (funcall sample part)))
+                (when (hash-table-p value)
+                  (maphash (lambda (key item) (puthash key item merged)) value))))))
+         ((equal type "array")
+          (delq nil (list (funcall sample (heks/openapi-get schema "items")))))
+         ((or (hash-table-p properties) (equal type "object"))
+          (let ((object (make-hash-table :test #'equal)))
+            (when (hash-table-p properties)
+              (dolist (name (heks/openapi--sorted-keys properties) object)
+                (puthash name (funcall sample (gethash name properties)) object)))
+            object))
+         ((equal type "string")
+          (pcase (heks/openapi-text (heks/openapi-get schema "format"))
+            ("date" "2024-01-01")
+            ("date-time" "2024-01-01T00:00:00Z")
+            (_ "string")))
+         ((member type '("integer" "number")) 0)
+         ((equal type "boolean") :false))))))
+
+(defun heks/openapi--schema-notes (get &optional code)
+  "Return what the schema read by GET says beyond its type, as ` (a, b)'.
+
+GET is a function of a key and CODE the one that writes a value as code,
+which is Org's by default.  It is what a caller of the API has to know
+to send a value that is accepted: it may be null, the server writes it,
+and the limits it has to stay within."
+  (let* ((code (or code #'heks/openapi--org-code))
+         (notes
+         (append
+          (delq nil
+                (list
+                 (and (heks/openapi-yes-p (funcall get "nullable")) "nullable")
+                 (and (heks/openapi-yes-p (funcall get "readOnly")) "read only")
+                 (and (heks/openapi-yes-p (funcall get "writeOnly")) "write only")
+                 (and (heks/openapi-yes-p (funcall get "deprecated")) "deprecated")))
+          (delq nil
+                (mapcar (lambda (entry)
+                          (when-let* ((value (funcall get (car entry))))
+                            (format "%s %s" (cdr entry) (funcall code value))))
+                        '(("minimum" . "min") ("maximum" . "max")
+                          ("minLength" . "min length") ("maxLength" . "max length")
+                          ("pattern" . "pattern")))))))
+    (if notes (format " (%s)" (string-join notes ", ")) "")))
+
+(defun heks/openapi--schema-org (spec schema &optional depth)
+  "Return a short description of SCHEMA, resolved through SPEC, as Org.
+
+It says what `heks/openapi--schema-html' says; a named schema is a link to
+the section that describes it."
+  (let ((depth (or depth 0)))
+    (if (> depth 4)
+        "=…="
+      (let* ((reference (and (hash-table-p schema) (heks/openapi-get schema "$ref")))
+             (resolved (if reference (heks/openapi--resolve spec schema) schema))
+             (get (lambda (key)
+                    (and (hash-table-p resolved) (heks/openapi-get resolved key))))
+             (type (funcall get "type"))
+             (alternatives (or (heks/openapi-seq (funcall get "oneOf"))
+                               (heks/openapi-seq (funcall get "anyOf"))))
+             (all-of (heks/openapi-seq (funcall get "allOf")))
+             (properties (funcall get "properties"))
+             (enum (heks/openapi-seq (funcall get "enum")))
+             (default (funcall get "default"))
+             (example (funcall get "example"))
+             (sub (lambda (part) (heks/openapi--schema-org spec part (1+ depth)))))
+        (concat
+         (cond
+          (reference
+           (let ((name (car (last (split-string (heks/openapi--key-text reference) "/")))))
+             (format "[[#%s][%s]]" (heks/openapi--org-id "schema" name) name)))
+          (alternatives
+           (format "%s %s" (if (funcall get "oneOf") "one of" "any of")
+                   (string-join (mapcar sub alternatives) ", ")))
+          (all-of (format "all of %s" (string-join (mapcar sub all-of) " and ")))
+          ((equal type "array")
+           (format "array of %s" (funcall sub (funcall get "items"))))
+          (properties
+           (format "object with %s"
+                   (string-join (mapcar #'heks/openapi--org-code
+                                        (heks/openapi--sorted-keys properties))
+                                ", ")))
+          ((hash-table-p (funcall get "additionalProperties"))
+           (format "map of %s" (funcall sub (funcall get "additionalProperties"))))
+          (type (concat (heks/openapi--org-code type)
+                        (let ((schema-format (funcall get "format")))
+                          (if schema-format (format " (%s)" (heks/openapi-text schema-format)) ""))))
+          (t "=any="))
+         (heks/openapi--schema-notes get)
+         (if enum
+             (format " — one of %s" (string-join (mapcar #'heks/openapi--org-code enum) ", "))
+           "")
+         (if default (format " (default: %s)" (heks/openapi--org-code default)) "")
+         (if example (format " (example: %s)" (heks/openapi--org-code example)) ""))))))
+
+(defconst heks/openapi-nested-depth 3
+  "How many levels of an object inside an object a table of properties opens.")
+
+(defun heks/openapi--schema-rows (spec schema &optional prefix depth seen)
+  "Return the properties of SCHEMA, resolved through SPEC, as a list of rows.
+
+A row is (NAME SCHEMA REQUIRED).  An object inside the object is opened in
+the rows after it, named by the path to it -- `address.city', or
+`items[].id' for the objects of an array -- so that a body is one table
+rather than a table to follow through links.  What an `allOf' composes is
+included at the same level.  PREFIX is that path so far, DEPTH how deep it
+is and SEEN the references on the way down, which is what stops a schema
+that holds itself at the first repeat."
+  (let* ((depth (or depth 0))
+         (reference (and (hash-table-p schema) (heks/openapi-get schema "$ref")))
+         (resolved (heks/openapi--resolve spec schema)))
+    (if (or (not (hash-table-p resolved))
+            (> depth heks/openapi-nested-depth)
+            (and reference (member reference seen)))
+        nil
+      (let* ((seen (if reference (cons reference seen) seen))
+             (own (heks/openapi-get resolved "properties"))
+             (required (heks/openapi--required-names resolved))
+             (items (heks/openapi-get resolved "items")))
+        (append
+         (apply #'append
+                (mapcar (lambda (part) (heks/openapi--schema-rows spec part prefix depth seen))
+                        (heks/openapi-seq (heks/openapi-get resolved "allOf"))))
+         (and (hash-table-p own)
+              (apply #'append
+                     (mapcar
+                      (lambda (name)
+                        (let* ((property (gethash name own))
+                               (target (heks/openapi--resolve spec property))
+                               (array (and (hash-table-p target)
+                                           (equal (heks/openapi-text (heks/openapi-get target "type"))
+                                                  "array")))
+                               (path (concat (or prefix "") name)))
+                          (cons (list path property (and (member name required) t))
+                                (heks/openapi--schema-rows
+                                 spec (if array (heks/openapi-get target "items") property)
+                                 (concat path (if array "[]." "."))
+                                 (1+ depth) seen))))
+                      (heks/openapi--sorted-keys own))))
+         ;; The body of an operation that takes a list of objects.
+         (and (null prefix) (hash-table-p items)
+              (heks/openapi--schema-rows spec items "[]." (1+ depth) seen)))))))
+
+(defun heks/openapi--properties-org (spec schema)
+  "Return a table of the properties SCHEMA describes, or \"\"."
+  (heks/openapi--org-table
+   '("Property" "Type" "Required" "Description")
+   (mapcar (lambda (row)
+             (let ((property (heks/openapi--resolve spec (nth 1 row))))
+               (list (heks/openapi--org-code (nth 0 row))
+                     (heks/openapi--schema-org spec (nth 1 row) 1)
+                     (if (nth 2 row) "yes" "")
+                     (heks/openapi--org-inline
+                      (and (hash-table-p property)
+                           (heks/openapi-get property "description"))))))
+           (heks/openapi--schema-rows spec schema))))
+
+(defun heks/openapi--example-block (media-type value)
+  "Return VALUE, an example of MEDIA-TYPE, as a code block, or \"\"."
+  (cond
+   ((null value) "")
+   ((or (hash-table-p value) (consp value) (vectorp value))
+    (heks/openapi--org-block (heks/openapi--json value) "json"))
+   ((stringp value)
+    (heks/openapi--org-block
+     value (cond ((string-match-p "json" media-type) "json")
+                 ((string-match-p "xml" media-type) "xml"))))
+   ((or (numberp value) (eq value :false))
+    (heks/openapi--org-block (heks/openapi--json value) "json"))
+   (t (heks/openapi--org-block (or (heks/openapi-text value) "")))))
+
+(defun heks/openapi--media-examples (spec media)
+  "Return the examples MEDIA gives as a list of (LABEL . VALUE).
+
+A document may name several -- `examples' -- and each is shown, as a
+caller wants to see the small request and the large one; with none, one
+is made from the schema, and its LABEL is nil."
+  (let* ((media (heks/openapi--resolve spec media))
+         (named (and (hash-table-p media) (heks/openapi-get media "examples")))
+         (entries
+          (and (hash-table-p named)
+               (delq nil
+                     (mapcar
+                      (lambda (name)
+                        (let* ((entry (heks/openapi--resolve spec (gethash name named)))
+                               (summary (and (hash-table-p entry)
+                                             (heks/openapi-text
+                                              (heks/openapi-get entry "summary"))))
+                               (value (if (hash-table-p entry)
+                                          (or (heks/openapi-get entry "value") entry)
+                                        entry)))
+                          (and value
+                               (cons (if summary (format "%s — %s" name summary) name)
+                                     value))))
+                      (heks/openapi--sorted-keys named))))))
+    (cond
+     (entries entries)
+     ((heks/openapi--example-value spec media)
+      (list (cons nil (heks/openapi--example-value spec media))))
+     (t (when-let* ((sample (heks/openapi--schema-sample
+                             spec (and (hash-table-p media)
+                                       (heks/openapi-get media "schema")))))
+          (list (cons nil sample)))))))
+
+(defun heks/openapi--media-value (spec media)
+  "Return the first example MEDIA gives, or one made from its schema."
+  (cdr (car (heks/openapi--media-examples spec media))))
+
+(defun heks/openapi--media-org (spec content)
+  "Return the media types of CONTENT, each with its schema and examples."
+  (if (not (hash-table-p content))
+      ""
+    (mapconcat
+     (lambda (media-type)
+       (let ((media (gethash media-type content)))
+         (concat (format "%s — %s\n\n" (heks/openapi--org-code media-type)
+                         (heks/openapi--schema-org
+                          spec (and (hash-table-p media) (heks/openapi-get media "schema"))))
+                 (mapconcat
+                  (lambda (example)
+                    (concat (if (car example) (format "Example %s:\n\n" (car example)) "")
+                            (heks/openapi--example-block media-type (cdr example))))
+                  (heks/openapi--media-examples spec media) ""))))
+     (heks/openapi--sorted-keys content) "")))
+
+(defun heks/openapi--parameters-org (spec parameters)
+  "Return the PARAMETERS of an operation of SPEC as a section."
+  (let ((parameters (delq nil parameters)))
+    (if (null parameters)
+        ""
+      (concat
+       (heks/openapi--org-heading 3 "Parameters")
+       (heks/openapi--org-table
+        '("Name" "In" "Type" "Required" "Description")
+        (mapcar (lambda (parameter)
+                  (list (heks/openapi--org-code (or (heks/openapi-get parameter "name") "?"))
+                        (heks/openapi-text (heks/openapi-get parameter "in"))
+                        (heks/openapi--schema-org spec (heks/openapi-get parameter "schema"))
+                        (if (heks/openapi-yes-p (heks/openapi-get parameter "required")) "yes" "")
+                        (heks/openapi--org-inline (heks/openapi-get parameter "description"))))
+                parameters))))))
+
+(defun heks/openapi--body-org (spec body)
+  "Return the request BODY of an operation of SPEC as a section."
+  (let ((body (heks/openapi--resolve spec body)))
+    (if (not (hash-table-p body))
+        ""
+      (concat
+       (heks/openapi--org-heading
+        3 (if (heks/openapi-yes-p (heks/openapi-get body "required"))
+              "Request body (required)" "Request body"))
+       (heks/openapi--org-markdown (heks/openapi-get body "description"))
+       (heks/openapi--media-org spec (heks/openapi-get body "content"))
+       (heks/openapi--properties-org spec (heks/openapi--body-schema spec body))))))
+
+(defun heks/openapi--responses-org (spec responses)
+  "Return the RESPONSES of an operation of SPEC, a heading for each."
+  (if (not (hash-table-p responses))
+      ""
+    (concat
+     (heks/openapi--org-heading 3 "Responses")
+     (mapconcat
+      (lambda (code)
+        (let* ((response (heks/openapi--resolve spec (gethash code responses)))
+               (description (and (hash-table-p response)
+                                 (heks/openapi--org-inline
+                                  (heks/openapi-get response "description")))))
+          (concat
+           (heks/openapi--org-heading
+            4 (if (string-empty-p (or description ""))
+                  code
+                (format "%s — %s" code description)))
+           (and (hash-table-p response)
+                (heks/openapi--headers-org spec (heks/openapi-get response "headers")))
+           (and (hash-table-p response)
+                (heks/openapi--media-org spec (heks/openapi-get response "content")))
+           (and (hash-table-p response)
+                (heks/openapi--links-org spec (heks/openapi-get response "links"))))))
+      (heks/openapi--sorted-keys responses) ""))))
+
+(defun heks/openapi--links-org (spec links)
+  "Return the response LINKS of SPEC as a table: what can be called next."
+  (if (not (hash-table-p links))
+      ""
+    (concat
+     "Links:\n\n"
+     (heks/openapi--org-table
+      '("Link" "Operation" "Description")
+      (mapcar (lambda (name)
+                (let ((link (heks/openapi--resolve spec (gethash name links))))
+                  (list (heks/openapi--org-code name)
+                        (heks/openapi--org-code
+                         (and (hash-table-p link)
+                              (or (heks/openapi-get link "operationId")
+                                  (heks/openapi-get link "operationRef"))))
+                        (heks/openapi--org-inline
+                         (and (hash-table-p link) (heks/openapi-get link "description"))))))
+              (heks/openapi--sorted-keys links))))))
+
+(defun heks/openapi--headers-org (spec headers)
+  "Return the response HEADERS of SPEC as a table, or \"\"."
+  (if (not (hash-table-p headers))
+      ""
+    (heks/openapi--org-table
+     '("Header" "Type" "Description")
+     (mapcar (lambda (name)
+               (let ((header (heks/openapi--resolve spec (gethash name headers))))
+                 (list (heks/openapi--org-code name)
+                       (heks/openapi--schema-org
+                        spec (and (hash-table-p header) (heks/openapi-get header "schema")))
+                       (heks/openapi--org-inline
+                        (and (hash-table-p header) (heks/openapi-get header "description"))))))
+             (heks/openapi--sorted-keys headers)))))
+
+(defun heks/openapi--security-text (requirements &optional code)
+  "Return REQUIREMENTS, a list of security requirements, as text.
+
+CODE writes a name as code, as Org does by default.  Alternatives are
+joined with `or'; the schemes of one requirement are all needed, which is
+`and'.  An empty requirement is what a document writes for `no credential
+is needed'."
+  (let ((code (or code #'heks/openapi--org-code)))
+    (if (null requirements)
+        "none"
+      (mapconcat
+       (lambda (requirement)
+         (if (or (not (hash-table-p requirement)) (zerop (hash-table-count requirement)))
+             "none"
+           (mapconcat
+            (lambda (name)
+              (let ((scopes (mapcar #'heks/openapi-text
+                                    (heks/openapi-seq (gethash name requirement)))))
+                (concat (funcall code name)
+                        (if scopes (format " (%s)" (string-join scopes ", ")) ""))))
+            (heks/openapi--sorted-keys requirement) " and ")))
+       requirements " or "))))
+
+(defun heks/openapi--curl-org (spec base method path body)
+  "Return the request of METHOD on PATH as a shell block, with BODY's example."
+  (let* ((body (heks/openapi--resolve spec body))
+         (content (and (hash-table-p body) (heks/openapi-get body "content")))
+         (media-type (and (hash-table-p content) (car (heks/openapi--sorted-keys content))))
+         (value (and media-type
+                     (heks/openapi--media-value spec (gethash media-type content))))
+         (text (cond ((null value) nil)
+                     ((stringp value) value)
+                     (t (heks/openapi--json value)))))
+    (concat
+     (heks/openapi--org-heading 3 "Example request")
+     (heks/openapi--org-block
+      (concat (format "curl -X %s '%s'" (upcase method)
+                      (string-replace "'" "'\\''" (concat base path)))
+              (if text
+                  (format " \\\n  -H 'Content-Type: %s' \\\n  -d '%s'"
+                          media-type (string-replace "'" "'\\''" text))
+                ""))
+      "sh"))))
+
+(defvar heks/openapi--server-chosen nil
+  "Whether the server of the outline being written was chosen by the reader.
+
+A server written on an operation is where it lives, but the one the reader
+chose is where the reader wants it called, and wins.")
+
+(defun heks/openapi--operation-org (spec operation base &optional webhook)
+  "Return the OPERATION of SPEC as a heading and what is under it.
+
+A WEBHOOK is an operation the API calls rather than serves: it has a name
+where a path would be, and no example request, as there is no server to
+send one to."
+  (let* ((method (heks/openapi--key-text (plist-get operation :method)))
+         (path (heks/openapi--key-text (plist-get operation :path)))
+         (value (plist-get operation :operation))
+         (summary (heks/openapi--org-inline (heks/openapi-get value "summary")))
+         (identifier (heks/openapi-text (heks/openapi-get value "operationId")))
+         (servers (heks/openapi--operation-servers operation))
+         (base (if (and servers (not heks/openapi--server-chosen))
+                   (string-trim-right (car servers) "/")
+                 base)))
+    (concat
+     (heks/openapi--org-heading
+      2 (concat (upcase method) " " path
+                (if (string-empty-p summary) "" (concat " — " summary))
+                (if (heks/openapi-yes-p (heks/openapi-get value "deprecated"))
+                    "  :deprecated:" ""))
+      "CUSTOM_ID" (heks/openapi--org-id (if webhook "hook" "op") (concat method path))
+      "METHOD" method "PATH" path "WEBHOOK" (and webhook "t"))
+     (heks/openapi--org-markdown (heks/openapi-get value "description"))
+     (if identifier (format "operationId: %s\n\n" (heks/openapi--org-code identifier)) "")
+     (let ((security (heks/openapi-get value "security" :missing)))
+       (if (eq security :missing)
+           ""
+         (format "Security: %s\n\n" (heks/openapi--security-text security))))
+     (if servers
+         (format "Servers: %s\n\n" (string-join (mapcar #'heks/openapi--org-code servers) ", "))
+       "")
+     (heks/openapi--parameters-org
+      spec (heks/openapi--declared-parameters spec value (plist-get operation :item)))
+     (heks/openapi--body-org spec (heks/openapi-get value "requestBody"))
+     (heks/openapi--responses-org spec (heks/openapi-get value "responses"))
+     (heks/openapi--callbacks-org spec (heks/openapi-get value "callbacks"))
+     (if webhook
+         ""
+       (heks/openapi--curl-org spec base method path (heks/openapi-get value "requestBody"))))))
+
+(defun heks/openapi--operation-servers (operation)
+  "Return the servers written on OPERATION or else on its path item."
+  (or (heks/openapi--servers (plist-get operation :operation))
+      (heks/openapi--servers (plist-get operation :item))))
+
+(defun heks/openapi--callbacks-org (spec callbacks)
+  "Return the CALLBACKS of an operation of SPEC, a heading for each.
+
+A callback is a request the API makes to an address the caller gave it, so
+what is shown is what it sends and what it expects back."
+  (if (not (hash-table-p callbacks))
+      ""
+    (concat
+     (heks/openapi--org-heading 3 "Callbacks")
+     (mapconcat
+      (lambda (name)
+        (let ((callback (heks/openapi--resolve spec (gethash name callbacks))))
+          (if (not (hash-table-p callback))
+              ""
+            (mapconcat
+             (lambda (expression)
+               (let ((item (heks/openapi--resolve spec (gethash expression callback))))
+                 (mapconcat
+                  (lambda (method)
+                    (let ((value (and (hash-table-p item) (gethash method item))))
+                      (if (not (hash-table-p value))
+                          ""
+                        (concat
+                         (heks/openapi--org-heading
+                          4 (format "%s: %s %s" name (upcase method) expression))
+                         (heks/openapi--org-markdown (heks/openapi-get value "description"))
+                         (let ((body (heks/openapi--resolve
+                                      spec (heks/openapi-get value "requestBody"))))
+                           (and (hash-table-p body)
+                                (concat
+                                 (heks/openapi--media-org spec (heks/openapi-get body "content"))
+                                 (heks/openapi--properties-org
+                                  spec (heks/openapi--body-schema spec body)))))
+                         (let ((responses (heks/openapi-get value "responses")))
+                           (if (hash-table-p responses)
+                               (concat
+                                (mapconcat
+                                 (lambda (code)
+                                   (let ((response (heks/openapi--resolve spec (gethash code responses))))
+                                     (format "- %s :: %s\n" (heks/openapi--org-code code)
+                                             (heks/openapi--org-inline
+                                              (and (hash-table-p response)
+                                                   (heks/openapi-get response "description"))))))
+                                 (heks/openapi--sorted-keys responses) "")
+                                "\n")
+                             ""))))))
+                  (seq-filter (lambda (key) (member key heks/openapi-methods))
+                              (and (hash-table-p item) (heks/openapi--sorted-keys item)))
+                  "")))
+             (heks/openapi--sorted-keys callback) ""))))
+      (heks/openapi--sorted-keys callbacks) ""))))
+
+(defun heks/openapi--webhooks-org (spec base)
+  "Return the webhooks of SPEC as a section, or \"\"."
+  (let ((operations (heks/openapi-operations spec "webhooks")))
+    (if (null operations)
+        ""
+      (concat
+       (heks/openapi--org-heading 1 "Webhooks")
+       (mapconcat (lambda (operation) (heks/openapi--operation-org spec operation base t))
+                  operations "")))))
+
+(defun heks/openapi--security-org (spec)
+  "Return the security schemes of SPEC as a section, or \"\"."
+  (let* ((components (heks/openapi-get spec "components"))
+         (schemes (and (hash-table-p components) (heks/openapi-get components "securitySchemes"))))
+    (if (not (hash-table-p schemes))
+        ""
+      (concat
+       (heks/openapi--org-heading 1 "Authentication")
+       (heks/openapi--org-table
+        '("Name" "Kind" "Where" "Description")
+        (mapcar (lambda (name)
+                  (let* ((scheme (heks/openapi--resolve spec (gethash name schemes)))
+                         (get (lambda (key) (and (hash-table-p scheme) (heks/openapi-get scheme key))))
+                         (detail (or (funcall get "scheme") (funcall get "bearerFormat")
+                                     (funcall get "flow"))))
+                    (list (heks/openapi--org-code name)
+                          (concat (or (heks/openapi-text (funcall get "type")) "")
+                                  (if detail (format " (%s)" (heks/openapi-text detail)) ""))
+                          (or (heks/openapi-text (or (funcall get "in") (funcall get "name"))) "")
+                          (heks/openapi--org-inline (funcall get "description")))))
+                (heks/openapi--sorted-keys schemes)))))))
+
+(defun heks/openapi--schemas-org (spec)
+  "Return the schemas SPEC defines as a section, a heading for each."
+  (let* ((components (heks/openapi-get spec "components"))
+         (schemas (and (hash-table-p components) (heks/openapi-get components "schemas"))))
+    (if (not (hash-table-p schemas))
+        ""
+      (concat
+       (heks/openapi--org-heading 1 "Schemas")
+       (mapconcat
+        (lambda (name)
+          (let* ((schema (heks/openapi--resolve spec (gethash name schemas)))
+                 (sample (heks/openapi--schema-sample spec schema)))
+            (concat
+             (heks/openapi--org-heading
+              2 name "CUSTOM_ID" (heks/openapi--org-id "schema" name) "SCHEMA" name)
+             (and (hash-table-p schema)
+                  (heks/openapi--org-markdown (heks/openapi-get schema "description")))
+             (heks/openapi--schema-org spec schema) "\n\n"
+             (heks/openapi--properties-org spec schema)
+             (if sample
+                 (concat (heks/openapi--org-heading 3 "Example")
+                         (heks/openapi--example-block "application/json" sample))
+               ""))))
+        (heks/openapi--sorted-keys schemas) "")))))
+
+(defun heks/openapi--org-tags (operations &optional declared)
+  "Return OPERATIONS grouped by their first tag.
+
+The tags the document DECLARES come in its order, which is the order its
+author wants them read in; the others follow as they are met."
+  (let* ((first-tag (lambda (operation)
+                      (or (heks/openapi-text (car (plist-get operation :tags))) "untagged")))
+         (used (delete-dups (mapcar first-tag operations)))
+         (ordered (append (seq-filter (lambda (tag) (member tag used)) declared)
+                          used)))
+    (mapcar (lambda (tag)
+              (cons tag (seq-filter (lambda (operation) (equal tag (funcall first-tag operation)))
+                                    operations)))
+            (delete-dups ordered))))
+
+(defun heks/openapi--tag-docs-org (spec tag)
+  "Return what SPEC says about TAG, as paragraphs."
+  (let* ((entry (seq-find (lambda (candidate)
+                            (and (hash-table-p candidate)
+                                 (equal (heks/openapi-text (heks/openapi-get candidate "name")) tag)))
+                          (heks/openapi-seq (heks/openapi-get spec "tags"))))
+         (docs (and entry (heks/openapi-get entry "externalDocs")))
+         (url (and (hash-table-p docs) (heks/openapi-text (heks/openapi-get docs "url")))))
+    (concat (heks/openapi--org-markdown (and entry (heks/openapi-get entry "description")))
+            (if url
+                (format "[[%s][%s]]\n\n" url
+                        (or (heks/openapi-text (heks/openapi-get docs "description")) url))
+              ""))))
+
+(defun heks/openapi--overview-org (spec operations tags)
+  "Return the overview of SPEC: what it is, where it lives, how much there is."
+  (let* ((info (heks/openapi-get spec "info"))
+         (get (lambda (key) (and (hash-table-p info) (heks/openapi-get info key))))
+         (docs (heks/openapi-get spec "externalDocs"))
+         (url (and (hash-table-p docs) (heks/openapi-text (heks/openapi-get docs "url")))))
+    (concat
+     (heks/openapi--org-heading 1 "Overview")
+     (heks/openapi--org-markdown (funcall get "description"))
+     (format "- Version :: %s\n" (heks/openapi--org-code (funcall get "version")))
+     (format "- Operations :: %d in %d tag%s\n" (length operations) (length tags)
+             (if (= (length tags) 1) "" "s"))
+     (let ((hooks (heks/openapi-operations spec "webhooks")))
+       (if hooks (format "- Webhooks :: %d\n" (length hooks)) ""))
+     (if url (format "- Documentation :: [[%s][%s]]\n" url
+                     (or (heks/openapi-text (heks/openapi-get docs "description")) url))
+       "")
+     (if (heks/openapi-get spec "security")
+         (format "- Security :: %s\n"
+                 (heks/openapi--security-text (heks/openapi-get spec "security")))
+       "")
+     (mapconcat (lambda (server)
+                  (let ((text (heks/openapi-text (heks/openapi-get server "description"))))
+                    (format "- Server :: %s%s\n"
+                            (heks/openapi--org-code (heks/openapi-get server "url"))
+                            (if text (concat " — " (heks/openapi--org-inline text)) ""))))
+                (heks/openapi-seq (heks/openapi-get spec "servers")) "")
+     "\n")))
+
+(defun heks/openapi-org (spec &optional base)
+  "Return the specification SPEC as an Org outline.
+
+Tags are the top headings, operations are under them, and the parts of an
+operation under those, so that folding to a level is the way to see as much
+or as little of it as one wants.  BASE is the server the example requests
+are addressed to."
+  (let* ((info (heks/openapi-get spec "info"))
+         (title (or (and (hash-table-p info) (heks/openapi-text (heks/openapi-get info "title")))
+                    "OpenAPI"))
+         (operations (heks/openapi-operations spec))
+         (tags (heks/openapi--org-tags
+                operations (heks/openapi--declared-tag-names spec)))
+         (base (string-trim-right (or base "http://localhost") "/")))
+    (concat
+     (format "#+TITLE: %s\n\n" title)
+     (heks/openapi--overview-org spec operations tags)
+     (heks/openapi--security-org spec)
+     (mapconcat
+      (lambda (entry)
+        (concat
+         (heks/openapi--org-heading 1 (car entry)
+                                    "CUSTOM_ID" (heks/openapi--org-id "tag" (car entry)))
+         (heks/openapi--tag-docs-org spec (car entry))
+         (mapconcat (lambda (operation) (heks/openapi--operation-org spec operation base))
+                    (cdr entry) "")))
+      tags "")
+     (heks/openapi--webhooks-org spec base)
+     (heks/openapi--schemas-org spec))))
+
+;;;
+;;; The buffer it is read in
+;;;
+
+(defvar-local heks/openapi-preview--source nil
+  "The specification buffer that this preview shows.")
+
+(defun heks/openapi--key-position (key &optional from)
+  "Return where KEY is written as a key after FROM, or nil.
+
+The search is case sensitive: `Address' the schema is not `address' the
+property."
+  (save-excursion
+    (goto-char (or from (point-min)))
+    (let ((case-fold-search nil))
+      (when (re-search-forward
+             (format "\\(?:^\\|[{,]\\)[ \t]*[\"']?%s[\"']?[ \t]*:" (regexp-quote key))
+             nil t)
+        (match-beginning 0)))))
+
+(defun heks/openapi-preview-goto-source ()
+  "Go to where the operation or schema at point is written."
+  (interactive)
+  (let ((source heks/openapi-preview--source)
+        (path (org-entry-get nil "PATH" t))
+        (method (org-entry-get nil "METHOD" t))
+        (schema (org-entry-get nil "SCHEMA" t))
+        (webhook (org-entry-get nil "WEBHOOK" t)))
+    (unless (buffer-live-p source)
+      (user-error "The specification this shows is no longer open"))
+    (unless (or path schema)
+      (user-error "Point is not on an operation or a schema"))
+    (pop-to-buffer source)
+    (goto-char
+     (if path
+         (let ((start (or (heks/openapi--key-position
+                           path (and webhook (heks/openapi--key-position "webhooks")))
+                          (heks/openapi--position path))))
+           (or (heks/openapi--key-position method start) start))
+       (or (heks/openapi--key-position
+            schema (or (heks/openapi--key-position "schemas") (point-min)))
+           (heks/openapi--position schema))))
+    (recenter)))
+
+(defun heks/openapi-preview-request ()
+  "Call an operation of the specification this shows."
+  (interactive)
+  (unless (buffer-live-p heks/openapi-preview--source)
+    (user-error "The specification this shows is no longer open"))
+  (with-current-buffer heks/openapi-preview--source
+    (heks/openapi-request)))
+
+(defun heks/openapi-preview-levels (level)
+  "Fold the outline down to LEVEL headings; 0 shows everything."
+  (interactive "p")
+  (if (zerop level)
+      (org-fold-show-all)
+    (org-content level)
+    (org-cycle-hide-drawers 'all)))
+
+(defvar-local heks/openapi-preview--server nil
+  "The server the requests of this preview are sent to, or nil for the first.")
+
+(defvar-local heks/openapi-preview--credentials nil
+  "Alist of security scheme name to credential, kept in memory only.")
+
+(defvar-local heks/openapi-preview--expiries nil
+  "Alist of security scheme name to the time its token stops working, or nil.")
+
+(defvar-local heks/openapi-preview--values nil
+  "Alist of what was last asked for each operation, so that it is offered again.")
+
+(defvar heks/openapi-preview-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "g" #'heks/openapi-preview-refresh)
+    (define-key map "q" #'quit-window)
+    (define-key map "?" #'describe-mode)
+    (define-key map "e" #'heks/openapi-preview-goto-source)
+    (define-key map "r" #'heks/openapi-preview-request)
+    (define-key map "x" #'heks/openapi-preview-execute)
+    (define-key map "w" #'heks/openapi-preview-copy-curl)
+    (define-key map "S" #'heks/openapi-preview-server)
+    (define-key map "a" #'heks/openapi-preview-authorize)
+    (define-key map "n" #'org-next-visible-heading)
+    (define-key map "p" #'org-previous-visible-heading)
+    (define-key map "u" #'outline-up-heading)
+    (define-key map "/" #'org-occur)
+    (dolist (level '(0 1 2 3 4))
+      (define-key map (number-to-string level)
+                  (lambda () (interactive) (heks/openapi-preview-levels level))))
+    map)
+  "Keys of an OpenAPI preview, over Org's own: TAB and S-TAB fold.")
+
+(define-derived-mode heks/openapi-preview-mode org-mode "OpenAPI"
+  "Read an OpenAPI specification as a folding Org outline.
+
+\\{heks/openapi-preview-mode-map}"
+  ;; The method is the heading's keyword, which is what gives it a colour.
+  (setq-local org-todo-keywords
+              `((sequence ,@(mapcar #'upcase heks/openapi-methods) "|")))
+  (setq-local org-todo-keyword-faces
+              (mapcar (lambda (entry)
+                        (cons (upcase (car entry)) `(:foreground ,(cdr entry) :weight bold)))
+                      heks/openapi-method-colors))
+  (setq-local org-return-follows-link t
+              org-hide-emphasis-markers t
+              org-src-fontify-natively t)
+  ;; `json-mode' is not always there; the built-in one colours the same text.
+  (unless (fboundp 'json-mode)
+    (setq-local org-src-lang-modes (cons '("json" . js-json) org-src-lang-modes)))
+  (org-set-regexps-and-options)
+  (org-indent-mode 1)
+  ;; A response is read by its colour first: green for what worked, red
+  ;; for what did not.
+  (font-lock-add-keywords
+   nil '(("^\\*\\*\\*\\* \\(2[0-9X][0-9X]\\)" 1 'success prepend)
+         ("^\\*\\*\\*\\* \\(3[0-9X][0-9X]\\)" 1 'warning prepend)
+         ("^\\*\\*\\*\\* \\([45][0-9X][0-9X]\\)" 1 'error prepend)))
+  (setq header-line-format '(:eval (heks/openapi-preview--status-line))))
+
+(defun heks/openapi-preview--status-line ()
+  "Return what the header of a preview says: where requests go, and as whom."
+  (format " %s  │  %s  │  ? keys"
+          (or heks/openapi-preview--server "server: the first one (S)")
+          (if heks/openapi-preview--credentials
+              (format "authorized: %s"
+                      (mapconcat #'car heks/openapi-preview--credentials ", "))
+            "not authorized (a)")))
+
+(defun heks/openapi-preview--fill (text)
+  "Replace what the current preview says by TEXT, keeping its place in it."
+  (let ((here (ignore-errors (org-entry-get nil "CUSTOM_ID" t)))
+        (inhibit-read-only t))
+    (erase-buffer)
+    (insert text)
+    (goto-char (point-min))
+    (org-content 2)
+    (org-cycle-hide-drawers 'all)
+    (when (outline-next-heading)
+      (org-fold-show-subtree))
+    (goto-char (or (and here (org-find-property "CUSTOM_ID" here)) (point-min)))
+    (org-reveal)
+    (set-buffer-modified-p nil)
+    (setq buffer-read-only t)))
+
+(defun heks/openapi-preview--for (source)
+  "Return the preview of the SOURCE buffer, or nil when it has none."
+  (seq-find (lambda (buffer)
+              (and (eq (buffer-local-value 'major-mode buffer) 'heks/openapi-preview-mode)
+                   (eq (buffer-local-value 'heks/openapi-preview--source buffer) source)))
+            (buffer-list)))
+
+(defun heks/openapi-preview-name (source spec)
+  "Return the name of the preview of SOURCE, a buffer holding SPEC.
+
+The title says which API it is and the file says which copy of it, so two
+specifications -- or two checkouts of one -- are two buffers."
+  (let* ((info (heks/openapi-get spec "info"))
+         (title (and (hash-table-p info) (heks/openapi-text (heks/openapi-get info "title"))))
+         (file (buffer-local-value 'buffer-file-name source))
+         (where (if file
+                    (concat (file-name-nondirectory
+                             (directory-file-name (file-name-directory file)))
+                            "/" (file-name-nondirectory file))
+                  (buffer-name source))))
+    (if title
+        (format "*OpenAPI: %s (%s)*" title where)
+      (format "*OpenAPI: %s*" where))))
+
+(defun heks/openapi-preview--update (source &optional preview)
+  "Show SOURCE in PREVIEW, which is made when there is none, and return it.
+
+Nil when SOURCE cannot be read: a specification being typed is
+unreadable between two keystrokes, and what was shown stays."
+  (when-let* ((spec (heks/openapi-parse source)))
+    (let* ((preview (or preview (heks/openapi-preview--for source)
+                        (generate-new-buffer "*OpenAPI*")))
+           (heks/openapi--server-chosen
+            (and (buffer-local-value 'heks/openapi-preview--server preview) t))
+           (text (heks/openapi-org
+                  spec (or (buffer-local-value 'heks/openapi-preview--server preview)
+                           (heks/openapi-server-url source)))))
+      (with-current-buffer preview
+        (unless (derived-mode-p 'heks/openapi-preview-mode)
+          (heks/openapi-preview-mode))
+        (setq heks/openapi-preview--source source)
+        (rename-buffer (heks/openapi-preview-name source spec) t)
+        (heks/openapi-preview--fill text))
+      preview)))
+
+(defun heks/openapi-preview-refresh ()
+  "Read the specification again and show what it says now."
+  (interactive)
+  (unless (buffer-live-p heks/openapi-preview--source)
+    (user-error "The specification this shows is no longer open"))
+  (unless (heks/openapi-preview--update heks/openapi-preview--source (current-buffer))
+    (user-error "The specification cannot be read, so the preview is as it was")))
+
+(defun heks/openapi-preview--follow ()
+  "Bring the preview of this buffer up to date, when it has one."
+  (when-let* (((bound-and-true-p heks/preview-follow-on-save))
+              (preview (heks/openapi-preview--for (current-buffer))))
+    (heks/openapi-preview--update (current-buffer) preview)))
+
 (defun heks/openapi-view ()
-  "Render this specification the way Swagger UI would and show it."
+  "Read this specification as a folding outline, in a buffer of its own."
   (interactive)
   (unless (heks/openapi-spec-p)
     (user-error "This buffer is not an OpenAPI specification"))
-  (heks/preview))
+  (pop-to-buffer
+   (or (heks/openapi-preview--update (current-buffer))
+       (user-error "This specification cannot be read, so there is nothing to show"))))
+
+;;
+;; ====== Trying it out ======
+;;;
+
+;; Swagger UI's `Try it out' is the reason people keep it open: fill in the
+;; parameters, press Execute, read the answer.  The same here, in three
+;; steps that are separate so that each can be tested without a server:
+;; `heks/openapi-build-request' turns an operation and the values given for
+;; it into a request, `heks/openapi--send' sends it, and
+;; `heks/openapi--parse-response' reads what came back.  Credentials live in
+;; memory, in the preview buffer, or come from the environment as
+;; `OPENAPI_<SCHEME>'; they are never written to a file, and they are masked
+;; in everything that is shown.
+
+(require 'url)
+(require 'url-util)
+
+(defun heks/openapi--servers (spec)
+  "Return the server URLs of SPEC, with each variable at its default."
+  (delq nil
+        (mapcar
+         (lambda (server)
+           (when-let* (((hash-table-p server))
+                       (url (heks/openapi-text (heks/openapi-get server "url"))))
+             (let ((variables (heks/openapi-get server "variables")))
+               (if (not (hash-table-p variables))
+                   url
+                 (replace-regexp-in-string
+                  "{\\([^}]+\\)}"
+                  (lambda (match)
+                    (let ((variable (gethash (match-string 1 match) variables)))
+                      (or (and (hash-table-p variable)
+                               (heks/openapi-text (heks/openapi-get variable "default")))
+                          match)))
+                  url t t)))))
+         (heks/openapi-seq (heks/openapi-get spec "servers")))))
+
+(defun heks/openapi--find-operation (spec path method)
+  "Return the operation of SPEC on PATH with METHOD, or nil."
+  (seq-find (lambda (operation)
+              (and (equal (plist-get operation :path) path)
+                   (equal (plist-get operation :method) method)))
+            (heks/openapi-operations spec)))
+
+(defun heks/openapi--effective-security (spec operation)
+  "Return the security requirements that apply to OPERATION of SPEC.
+
+An operation's own `security' replaces the document's, and `[]' replaces
+it with nothing, which is why a missing key and an empty one are asked
+apart."
+  (heks/openapi-get (plist-get operation :operation) "security"
+                    (heks/openapi-get spec "security")))
+
+(defun heks/openapi--credential-applied (spec scheme-name credential)
+  "Return what CREDENTIAL of SCHEME-NAME adds to a request of SPEC.
+
+The result is (:header (NAME . VALUE)), (:query (NAME . VALUE)) or
+(:cookie (NAME . VALUE)), or nil for a scheme this does not know."
+  (let* ((components (heks/openapi-get spec "components"))
+         (schemes (and (hash-table-p components)
+                       (heks/openapi-get components "securitySchemes")))
+         (scheme (heks/openapi--resolve
+                  spec (and (hash-table-p schemes) (gethash scheme-name schemes))))
+         (type (and (hash-table-p scheme)
+                    (heks/openapi-text (heks/openapi-get scheme "type")))))
+    (cond
+     ((equal type "apiKey")
+      (list (pcase (heks/openapi-text (heks/openapi-get scheme "in"))
+              ("query" :query) ("cookie" :cookie) (_ :header))
+            (cons (or (heks/openapi-text (heks/openapi-get scheme "name")) "X-API-Key")
+                  credential)))
+     ((and (equal type "http")
+           (equal (downcase (or (heks/openapi-text (heks/openapi-get scheme "scheme")) ""))
+                  "basic"))
+      (list :header
+            (cons "Authorization"
+                  (concat "Basic " (base64-encode-string
+                                    (encode-coding-string credential 'utf-8) t)))))
+     ((member type '("http" "oauth2" "openIdConnect"))
+      (list :header (cons "Authorization" (concat "Bearer " credential)))))))
+
+(defun heks/openapi--param-default (spec parameter)
+  "Return the value to offer for PARAMETER: its example, default or first choice."
+  (let* ((schema (heks/openapi--resolve spec (heks/openapi-get parameter "schema")))
+         (get (lambda (key) (and (hash-table-p schema) (heks/openapi-get schema key)))))
+    (or (heks/openapi-text (heks/openapi-get parameter "example"))
+        (heks/openapi-text (funcall get "example"))
+        (heks/openapi-text (funcall get "default"))
+        (heks/openapi-text (car (heks/openapi-seq (funcall get "enum"))))
+        "")))
+
+(defun heks/openapi--parameter-value (spec parameter text)
+  "Return TEXT read as the kind of value PARAMETER's schema says it is.
+
+The result is (array . ITEMS), (object . ALIST of name to text) or
+(scalar . TEXT).  An array is typed as items separated by commas and an
+object as JSON or as `name=value' pairs separated by commas."
+  (let* ((schema (heks/openapi--resolve spec (heks/openapi-get parameter "schema")))
+         (type (and (hash-table-p schema)
+                    (heks/openapi-text (heks/openapi-get schema "type")))))
+    (cond
+     ((equal type "array")
+      (cons 'array (mapcar #'string-trim (split-string text "," t))))
+     ((equal type "object")
+      (cons 'object
+            (if (string-prefix-p "{" (string-trim text))
+                (mapcar (lambda (entry)
+                          (cons (symbol-name (car entry))
+                                (let ((value (cdr entry)))
+                                  (cond ((stringp value) value)
+                                        ((eq value :false) "false")
+                                        ((eq value t) "true")
+                                        ((numberp value) (number-to-string value))
+                                        (t (json-encode value))))))
+                        (json-parse-string text :object-type 'alist))
+              (delq nil
+                    (mapcar (lambda (pair)
+                              (when (string-match "\\`\\([^=]+\\)=\\(.*\\)\\'" pair)
+                                (cons (string-trim (match-string 1 pair))
+                                      (string-trim (match-string 2 pair)))))
+                            (split-string text "," t))))))
+     (t (cons 'scalar text)))))
+
+(defun heks/openapi--style (parameter)
+  "Return the serialisation style of PARAMETER, as the document says or by default."
+  (or (heks/openapi-text (heks/openapi-get parameter "style"))
+      (if (member (heks/openapi-text (heks/openapi-get parameter "in")) '("query" "cookie"))
+          "form"
+        "simple")))
+
+(defun heks/openapi--explode-p (parameter style)
+  "Return whether PARAMETER written in STYLE spells each item out.
+
+The default is yes for the `form' style and no for the others, and what a
+document writes wins."
+  (let ((explicit (heks/openapi-get parameter "explode" :missing)))
+    (if (eq explicit :missing)
+        (equal style "form")
+      (heks/openapi-yes-p explicit))))
+
+(defun heks/openapi--value-items (value explode escape)
+  "Return VALUE, as read by `heks/openapi--parameter-value', as a list of text.
+
+An object is a list of `name=value' when EXPLODE and of alternating names
+and values when not.  ESCAPE is applied to every piece."
+  (pcase (car value)
+    ('array (mapcar escape (cdr value)))
+    ('object (if explode
+                 (mapcar (lambda (pair)
+                           (format "%s=%s" (funcall escape (car pair)) (funcall escape (cdr pair))))
+                         (cdr value))
+               (mapcan (lambda (pair) (list (funcall escape (car pair)) (funcall escape (cdr pair))))
+                       (cdr value))))
+    (_ (list (funcall escape (cdr value))))))
+
+(defun heks/openapi--path-text (spec parameter text)
+  "Return TEXT, the value of path PARAMETER, as it is written in the URL.
+
+The three styles of a path are `simple' (`a,b'), `label' (`.a.b') and
+`matrix' (`;name=a;name=b'), each escaped."
+  (let* ((style (heks/openapi--style parameter))
+         (explode (heks/openapi--explode-p parameter style))
+         (name (heks/openapi-text (heks/openapi-get parameter "name")))
+         (value (heks/openapi--parameter-value spec parameter text))
+         (items (heks/openapi--value-items value explode #'url-hexify-string)))
+    (pcase style
+      ("label" (concat "." (string-join items (if explode "." ","))))
+      ("matrix"
+       (cond ((and explode (eq (car value) 'object))
+              (mapconcat (lambda (item) (concat ";" item)) items ""))
+             ((and explode (eq (car value) 'array))
+              (mapconcat (lambda (item) (format ";%s=%s" name item)) items ""))
+             (t (format ";%s=%s" name (string-join items ",")))))
+      (_ (string-join items ",")))))
+
+(defun heks/openapi--header-text (spec parameter text)
+  "Return TEXT, the value of header or cookie PARAMETER, as it is sent."
+  (string-join
+   (heks/openapi--value-items
+    (heks/openapi--parameter-value spec parameter text)
+    (heks/openapi--explode-p parameter (heks/openapi--style parameter))
+    #'identity)
+   ","))
+
+(defun heks/openapi--query-pairs (spec parameter text)
+  "Return the (NAME . TEXT) pairs that TEXT, the value of query PARAMETER, becomes.
+
+What the style says: `form' (the default) spells an array out as one pair
+per item when it explodes, which it does unless the document says not,
+and joins it with commas when not; `spaceDelimited' and `pipeDelimited'
+join with a space and a bar; `deepObject' names an object's members
+`name[member]'."
+  (let* ((name (heks/openapi-text (heks/openapi-get parameter "name")))
+         (style (heks/openapi--style parameter))
+         (explode (heks/openapi--explode-p parameter style))
+         (value (heks/openapi--parameter-value spec parameter text)))
+    (pcase (car value)
+      ('array
+       (if (and (equal style "form") explode)
+           (mapcar (lambda (item) (cons name item)) (cdr value))
+         (list (cons name (string-join
+                           (cdr value)
+                           (pcase style ("spaceDelimited" " ") ("pipeDelimited" "|") (_ ",")))))))
+      ('object
+       (cond ((equal style "deepObject")
+              (mapcar (lambda (pair) (cons (format "%s[%s]" name (car pair)) (cdr pair)))
+                      (cdr value)))
+             ((and (equal style "form") explode) (cdr value))
+             (t (list (cons name (string-join
+                                  (heks/openapi--value-items value nil #'identity) ","))))))
+      (_ (list (cons name (cdr value)))))))
+
+(cl-defun heks/openapi-build-request
+    (spec operation &key base values body media-type credentials)
+  "Return the request that OPERATION of SPEC becomes, as a plist.
+
+BASE is the server, VALUES an alist of ((IN . NAME) . TEXT) for the
+parameters, BODY the text sent as MEDIA-TYPE and CREDENTIALS an alist of
+scheme name to credential.  The plist holds :method, :url, :headers and
+:body for sending, and :shown-url and :secrets -- the names of what must
+not be displayed -- for showing.  A path parameter with no value is an
+error: the request it would make is for another path."
+  (let* ((value (plist-get operation :operation))
+         (parameters (heks/openapi--declared-parameters
+                      spec value (plist-get operation :item)))
+         (lookup (lambda (in name) (cdr (assoc (cons in name) values))))
+         (in-of (lambda (in)
+                  (seq-filter (lambda (parameter)
+                                (equal (heks/openapi-text (heks/openapi-get parameter "in")) in))
+                              parameters)))
+         (path (replace-regexp-in-string
+                "{\\([^}/]+\\)}"
+                (lambda (match)
+                  (let* ((name (match-string 1 match))
+                         (text (funcall lookup "path" name))
+                         (parameter (seq-find
+                                     (lambda (candidate)
+                                       (equal (heks/openapi-text (heks/openapi-get candidate "name"))
+                                              name))
+                                     (funcall in-of "path"))))
+                    (cond ((or (null text) (string-empty-p text))
+                           (user-error "The path parameter %s needs a value" name))
+                          (parameter (heks/openapi--path-text spec parameter text))
+                          (t (url-hexify-string text)))))
+                (plist-get operation :path) t t))
+         (applied (delq nil
+                        (mapcar (lambda (requirement)
+                                  (heks/openapi--credential-applied
+                                   spec (car requirement) (cdr requirement)))
+                                (heks/openapi--credentials-to-use
+                                 (heks/openapi--effective-security spec operation)
+                                 credentials))))
+         (secret-query (mapcar #'car (mapcar #'cadr (seq-filter (lambda (entry) (eq (car entry) :query))
+                                                                 applied))))
+         (query (append
+                 (apply #'append
+                        (mapcar (lambda (parameter)
+                                  (let ((text (funcall lookup "query"
+                                                       (heks/openapi-text
+                                                        (heks/openapi-get parameter "name")))))
+                                    (and text (not (string-empty-p text))
+                                         (heks/openapi--query-pairs spec parameter text))))
+                                (funcall in-of "query")))
+                 (mapcar #'cadr (seq-filter (lambda (entry) (eq (car entry) :query)) applied))))
+         (cookies (append
+                   (delq nil (mapcar (lambda (parameter)
+                                       (let* ((name (heks/openapi-text (heks/openapi-get parameter "name")))
+                                              (text (funcall lookup "cookie" name)))
+                                         (and text (not (string-empty-p text))
+                                              (cons name (heks/openapi--header-text spec parameter text)))))
+                                     (funcall in-of "cookie")))
+                   (mapcar #'cadr (seq-filter (lambda (entry) (eq (car entry) :cookie)) applied))))
+         (headers (append
+                   (delq nil (mapcar (lambda (parameter)
+                                       (let* ((name (heks/openapi-text (heks/openapi-get parameter "name")))
+                                              (text (funcall lookup "header" name)))
+                                         (and text (not (string-empty-p text))
+                                              (cons name (heks/openapi--header-text spec parameter text)))))
+                                     (funcall in-of "header")))
+                   (mapcar #'cadr (seq-filter (lambda (entry) (eq (car entry) :header)) applied))
+                   (and cookies
+                        (list (cons "Cookie" (mapconcat (lambda (cookie) (format "%s=%s" (car cookie) (cdr cookie)))
+                                                        cookies "; "))))
+                   (and body media-type (list (cons "Content-Type" media-type)))))
+         (secrets (append (mapcar #'car (mapcar #'cadr (seq-filter (lambda (entry) (eq (car entry) :header)) applied)))
+                          (and (seq-some (lambda (entry) (eq (car entry) :cookie)) applied) '("Cookie"))))
+         (url-for (lambda (mask)
+                    (concat (string-trim-right (or base "") "/") path
+                            (if query
+                                (concat "?" (mapconcat
+                                             (lambda (pair)
+                                               (format "%s=%s" (url-hexify-string (car pair))
+                                                       (if (and mask (member (car pair) secret-query))
+                                                           "***"
+                                                         (url-hexify-string (cdr pair)))))
+                                             query "&"))
+                              "")))))
+    (list :method (upcase (plist-get operation :method))
+          :url (funcall url-for nil)
+          :shown-url (funcall url-for t)
+          :headers headers
+          :body (and body (not (string-empty-p body)) body)
+          :secrets secrets)))
+
+(defun heks/openapi--credentials-to-use (requirements credentials)
+  "Return the (SCHEME . CREDENTIAL) pairs of the first of REQUIREMENTS CREDENTIALS cover."
+  (seq-some (lambda (requirement)
+              (when (hash-table-p requirement)
+                (let ((pairs (mapcar (lambda (name) (cons name (cdr (assoc name credentials))))
+                                     (heks/openapi--sorted-keys requirement))))
+                  (and pairs (seq-every-p #'cdr pairs) pairs))))
+            requirements))
+
+(defun heks/openapi--curl-of (request)
+  "Return REQUEST, as built, as a curl command with its secrets masked."
+  (let ((secrets (plist-get request :secrets)))
+    (concat
+     (format "curl -X %s '%s'" (plist-get request :method)
+             (string-replace "'" "'\\''" (plist-get request :shown-url)))
+     (mapconcat (lambda (header)
+                  (format " \\\n  -H '%s: %s'" (car header)
+                          (string-replace "'" "'\\''"
+                                          (if (member (car header) secrets) "***" (cdr header)))))
+                (plist-get request :headers) "")
+     (if (plist-get request :body)
+         (format " \\\n  -d '%s'" (string-replace "'" "'\\''" (plist-get request :body)))
+       ""))))
+
+(defun heks/openapi--parse-response (raw)
+  "Return the response in RAW, the text a server answered with, as a plist.
+
+The plist holds :status, :reason, :headers (an alist, in the order sent)
+and :body.  Nil when RAW is not an HTTP response."
+  (when (string-match "\\`HTTP/[0-9.]+ +\\([0-9]+\\) *\\([^\r\n]*\\)\r?\n" raw)
+    (let* ((status (string-to-number (match-string 1 raw)))
+           (reason (match-string 2 raw))
+           (start (match-end 0))
+           (split (string-match "\r?\n\r?\n" raw start))
+           (head (substring raw start (or split (length raw))))
+           (body (if split (substring raw (match-end 0)) "")))
+      (list :status status :reason reason :body body
+            :headers (delq nil
+                           (mapcar (lambda (line)
+                                     (when (string-match "\\`\\([^:]+\\):[ \t]*\\(.*?\\)\r?\\'" line)
+                                       (cons (match-string 1 line) (match-string 2 line))))
+                                   (split-string head "\n" t)))))))
+
+(defun heks/openapi--send (request callback)
+  "Send REQUEST and call CALLBACK with the response plist, or with (:error TEXT)."
+  (let ((url-request-method (plist-get request :method))
+        (url-request-extra-headers (plist-get request :headers))
+        (url-request-data (and (plist-get request :body)
+                               (encode-coding-string (plist-get request :body) 'utf-8)))
+        (started (float-time)))
+    (url-retrieve
+     (plist-get request :url)
+     (lambda (status)
+       (let ((raw (buffer-substring-no-properties (point-min) (point-max)))
+             (error-text (and (plist-get status :error)
+                              (not (eq (cadr (plist-get status :error)) 'http))
+                              (format "%s" (plist-get status :error)))))
+         (kill-buffer (current-buffer))
+         (funcall callback
+                  (append (or (and (not error-text) (heks/openapi--parse-response raw))
+                              (list :error (or error-text "no HTTP response")))
+                          (list :elapsed (- (float-time) started))))))
+     nil t)))
+
+;;;
+;;; Asking for what the request needs
+;;;
+
+(defun heks/openapi--ask-parameters (spec parameters previous)
+  "Ask for the value of each of PARAMETERS, offering what PREVIOUS held.
+
+The answer is an alist of ((IN . NAME) . TEXT).  A choice the schema
+enumerates is completed rather than typed."
+  (mapcar
+   (lambda (parameter)
+     (let* ((in (heks/openapi-text (heks/openapi-get parameter "in")))
+            (name (heks/openapi-text (heks/openapi-get parameter "name")))
+            (schema (heks/openapi--resolve spec (heks/openapi-get parameter "schema")))
+            (choices (mapcar #'heks/openapi-text
+                             (heks/openapi-seq (and (hash-table-p schema)
+                                                    (heks/openapi-get schema "enum")))))
+            (default (or (cdr (assoc (cons in name) previous))
+                         (heks/openapi--param-default spec parameter)))
+            (prompt (format "%s (%s%s): " name in
+                            (if (heks/openapi-yes-p (heks/openapi-get parameter "required"))
+                                ", required" ""))))
+       (cons (cons in name)
+             (if choices
+                 (completing-read prompt choices nil nil default)
+               (read-string prompt default)))))
+   parameters))
+
+(defvar-local heks/openapi-body--callback nil
+  "What the body editor calls with the text, when it is sent.")
+
+(defvar heks/openapi-body-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "C-c C-c") #'heks/openapi-body-send)
+    (define-key map (kbd "C-c C-k") #'heks/openapi-body-cancel)
+    map)
+  "Keys of the request body editor.")
+
+(define-minor-mode heks/openapi-body-mode
+  "Edit a request body, then send it with \\[heks/openapi-body-send]."
+  :lighter " Body"
+  :keymap heks/openapi-body-mode-map
+  (setq header-line-format
+        (and heks/openapi-body-mode "Request body:  C-c C-c send  ·  C-c C-k cancel")))
+
+(defun heks/openapi-body-send ()
+  "Send the request with the body as it is in this buffer."
+  (interactive)
+  (let ((callback heks/openapi-body--callback)
+        (text (buffer-substring-no-properties (point-min) (point-max))))
+    (quit-window t)
+    (funcall callback text)))
+
+(defun heks/openapi-body-cancel ()
+  "Throw the request away."
+  (interactive)
+  (quit-window t)
+  (message "Request cancelled"))
+
+(defun heks/openapi--ask-body (spec operation previous callback)
+  "Ask for the body of OPERATION of SPEC, and call CALLBACK with its type and text.
+
+PREVIOUS is what was sent last.  An operation without a body calls CALLBACK
+at once with nils; the rest opens an editor that holds the example."
+  (let* ((body (heks/openapi--resolve
+                spec (heks/openapi-get (plist-get operation :operation) "requestBody")))
+         (content (and (hash-table-p body) (heks/openapi-get body "content")))
+         (types (and (hash-table-p content) (heks/openapi--sorted-keys content))))
+    (if (null types)
+        (funcall callback nil nil)
+      (let* ((media-type (if (cdr types)
+                             (completing-read "Body as: " types nil t (car types))
+                           (car types)))
+             (example (heks/openapi--media-value spec (gethash media-type content)))
+             (initial (or previous
+                          (cond ((null example) "")
+                                ((stringp example) example)
+                                (t (heks/openapi--json example)))))
+             (editor (generate-new-buffer "*OpenAPI body*")))
+        (with-current-buffer editor
+          (insert initial)
+          (if (string-match-p "json" media-type) (js-json-mode) (text-mode))
+          (heks/openapi-body-mode 1)
+          (setq heks/openapi-body--callback
+                (lambda (text) (funcall callback media-type text)))
+          (goto-char (point-min)))
+        (pop-to-buffer editor)))))
+
+(defun heks/openapi-preview--base ()
+  "Return the server this preview sends to, asking when the document names none."
+  (let ((base (or heks/openapi-preview--server
+                  (heks/openapi-server-url heks/openapi-preview--source))))
+    (if (and base (string-match-p "\\`https?://" base))
+        base
+      (setq heks/openapi-preview--server
+            (read-string "Server URL (the document has no absolute one): "
+                         (or base "http://localhost:8080"))))))
+
+(defun heks/openapi--credential-for (scheme-name)
+  "Return the credential for SCHEME-NAME: remembered, from the environment, or asked."
+  (when-let* ((expiry (cdr (assoc scheme-name heks/openapi-preview--expiries)))
+              ((< expiry (float-time))))
+    (setq heks/openapi-preview--credentials
+          (assoc-delete-all scheme-name heks/openapi-preview--credentials #'equal))
+    (message "The token of %s has expired" scheme-name))
+  (or (cdr (assoc scheme-name heks/openapi-preview--credentials))
+      (let ((variable (getenv (concat "OPENAPI_"
+                                      (upcase (replace-regexp-in-string
+                                               "[^A-Za-z0-9]" "_" scheme-name))))))
+        (and variable (not (string-empty-p variable)) variable))
+      (let ((text (read-passwd (format "Credential for %s (empty to go without): " scheme-name))))
+        (unless (string-empty-p text)
+          (push (cons scheme-name text) heks/openapi-preview--credentials)
+          text))))
+
+(defun heks/openapi-preview--credentials-for (spec operation)
+  "Return the credentials OPERATION of SPEC needs, asking for the missing ones."
+  (let ((first (seq-find #'hash-table-p (heks/openapi--effective-security spec operation))))
+    (and first
+         (delq nil (mapcar (lambda (name)
+                             (when-let* ((credential (heks/openapi--credential-for name)))
+                               (cons name credential)))
+                           (heks/openapi--sorted-keys first))))))
+
+;;;
+;;; Showing the answer
+;;;
+
+(defvar-local heks/openapi-response--again nil
+  "A function that sends the request this buffer shows once more.")
+
+(defvar-local heks/openapi-response--curl nil
+  "The request this buffer shows, as a curl command.")
+
+(defun heks/openapi-response-copy-curl ()
+  "Copy the request as a curl command, without its credentials."
+  (interactive)
+  (kill-new heks/openapi-response--curl)
+  (message "Copied the curl command"))
+
+(defun heks/openapi-response-again ()
+  "Send the same request again."
+  (interactive)
+  (funcall heks/openapi-response--again))
+
+(defvar heks/openapi-response-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "q" #'quit-window)
+    (define-key map "g" #'heks/openapi-response-again)
+    (define-key map "w" #'heks/openapi-response-copy-curl)
+    (define-key map "?" #'describe-mode)
+    map)
+  "Keys of an OpenAPI response.")
+
+(define-derived-mode heks/openapi-response-mode org-mode "OpenAPI-Response"
+  "The answer to a request made from an OpenAPI preview, as an outline.
+
+\\{heks/openapi-response-mode-map}"
+  (setq-local org-hide-emphasis-markers t org-src-fontify-natively t)
+  (unless (fboundp 'json-mode)
+    (setq-local org-src-lang-modes (cons '("json" . js-json) org-src-lang-modes)))
+  (font-lock-add-keywords
+   nil '(("^\\* \\(2[0-9][0-9] .*\\)$" 1 'success prepend)
+         ("^\\* \\(3[0-9][0-9] .*\\)$" 1 'warning prepend)
+         ("^\\* \\([45][0-9][0-9] .*\\)$" 1 'error prepend)
+         ("^\\* \\(No response.*\\)$" 1 'error prepend))))
+
+(defconst heks/openapi-response-limit 200000
+  "How many characters of a body are shown; the rest is not worth an outline.")
+
+(defun heks/openapi--pretty-body (body content-type)
+  "Return BODY as the block that shows it, pretty-printed when it is JSON."
+  (let* ((json (string-match-p "json" (or content-type "")))
+         (text (if (> (length body) heks/openapi-response-limit)
+                   (concat (substring body 0 heks/openapi-response-limit)
+                           "\n… cut at " (number-to-string heks/openapi-response-limit)
+                           " characters")
+                 body))
+         (pretty (if json
+                     (or (ignore-errors
+                           (with-temp-buffer
+                             (insert text)
+                             (json-pretty-print-buffer)
+                             (buffer-string)))
+                         text)
+                   text)))
+    (cond ((string-empty-p body) "No body.\n\n")
+          (json (heks/openapi--org-block (string-trim-right pretty) "json"))
+          ((string-match-p "xml\\|html" (or content-type ""))
+           (heks/openapi--org-block (string-trim-right pretty) "xml"))
+          (t (heks/openapi--org-block (string-trim-right pretty))))))
+
+(defun heks/openapi--response-org (title request response)
+  "Return the RESPONSE to REQUEST as an Org outline called TITLE."
+  (let* ((error-text (plist-get response :error))
+         (headers (plist-get response :headers))
+         (content-type (cdr (assoc-string "content-type" headers t))))
+    (concat
+     (format "#+TITLE: %s\n\n" title)
+     (if error-text
+         (format "* No response — %s\n" error-text)
+       (format "* %d %s  (%.0f ms)\n" (plist-get response :status)
+               (plist-get response :reason)
+               (* 1000 (or (plist-get response :elapsed) 0))))
+     (format "%s =%s=\n\n" (plist-get request :method) (plist-get request :shown-url))
+     (if error-text
+         ""
+       (concat
+        "** Body\n"
+        (heks/openapi--pretty-body (plist-get response :body) content-type)
+        "** Headers\n"
+        (heks/openapi--org-table '("Header" "Value")
+                                 (mapcar (lambda (header)
+                                           (list (car header) (heks/openapi--org-code (cdr header))))
+                                         headers))))
+     "** Request\n"
+     (heks/openapi--org-block (heks/openapi--curl-of request) "sh"))))
+
+(defun heks/openapi--show-response (title request response again)
+  "Show RESPONSE to REQUEST in a buffer called TITLE; AGAIN sends it once more."
+  (let ((buffer (get-buffer-create (format "*OpenAPI response: %s*" title))))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (unless (derived-mode-p 'heks/openapi-response-mode)
+          (heks/openapi-response-mode))
+        (erase-buffer)
+        (insert (heks/openapi--response-org title request response))
+        (goto-char (point-min))
+        (org-content 2)
+        (org-cycle-hide-drawers 'all)
+        (goto-char (point-min))
+        (setq heks/openapi-response--again again
+              heks/openapi-response--curl (heks/openapi--curl-of request)
+              buffer-read-only t)
+        (set-buffer-modified-p nil)))
+    (pop-to-buffer buffer)))
+
+;;;
+;;; OAuth: getting a token
+;;;
+
+;; A credential for an `oauth2' scheme is a token, and Swagger UI's Authorize
+;; button is how one gets it.  Three of the flows are here: client
+;; credentials and password, which are one request, and authorization code,
+;; which is the browser: the reader approves in it and the provider sends the
+;; browser back to a port this opens on 127.0.0.1 for as long as it takes.
+;; That one carries a PKCE challenge and a `state' that is checked, and the
+;; secret of the flow never leaves this machine except to the token URL.
+
+(defun heks/openapi--random-text (bytes)
+  "Return BYTES of the system's randomness, as URL-safe text.
+
+There is no fallback: a verifier or a state from `random' is guessable,
+and the flow is better refused than weakened."
+  (unless (file-readable-p "/dev/urandom")
+    (user-error "No secure source of randomness on this system"))
+  (let ((raw (with-temp-buffer
+               (set-buffer-multibyte nil)
+               (insert-file-contents-literally "/dev/urandom" nil nil bytes)
+               (buffer-string))))
+    (unless (= (length raw) bytes)
+      (user-error "The system gave too little randomness"))
+    (base64url-encode-string raw t)))
+
+(defun heks/openapi--pkce-challenge (verifier)
+  "Return the S256 code challenge of VERIFIER."
+  (base64url-encode-string (secure-hash 'sha256 verifier nil nil t) t))
+
+(defun heks/openapi--oauth-flows (spec scheme-name)
+  "Return the flows of SCHEME-NAME in SPEC this can run, as (KIND . FLOW)."
+  (let* ((components (heks/openapi-get spec "components"))
+         (schemes (and (hash-table-p components) (heks/openapi-get components "securitySchemes")))
+         (scheme (heks/openapi--resolve spec (and (hash-table-p schemes) (gethash scheme-name schemes))))
+         (flows (and (hash-table-p scheme) (heks/openapi-get scheme "flows"))))
+    (and (hash-table-p flows)
+         (delq nil (mapcar (lambda (kind)
+                             (let ((flow (gethash kind flows)))
+                               (and (hash-table-p flow) (cons kind flow))))
+                           '("authorizationCode" "clientCredentials" "password"))))))
+
+(defun heks/openapi--token-request (url params client-id client-secret)
+  "Return the request that asks the token endpoint URL for a token.
+
+PARAMS is a list of (NAME VALUE).  A client with a secret authenticates
+with HTTP basic, which every provider accepts; one without sends its id in
+the form, which is what a public client does."
+  (list :method "POST" :url url :shown-url url :secrets '("Authorization")
+        :headers (append
+                  '(("Content-Type" . "application/x-www-form-urlencoded")
+                    ("Accept" . "application/json"))
+                  (and client-secret (not (string-empty-p client-secret))
+                       (list (cons "Authorization"
+                                   (concat "Basic "
+                                           (base64-encode-string
+                                            (encode-coding-string
+                                             (format "%s:%s" client-id client-secret) 'utf-8)
+                                            t))))))
+        :body (url-build-query-string
+               (append params
+                       (and (or (null client-secret) (string-empty-p client-secret))
+                            (list (list "client_id" client-id)))))))
+
+(defun heks/openapi--token-of (response)
+  "Return (TOKEN . SECONDS-VALID) from the token endpoint's RESPONSE, or signal why not."
+  (let* ((body (plist-get response :body))
+         (data (condition-case nil
+                   (json-parse-string (or body "") :object-type 'alist)
+                 (error nil)))
+         (token (alist-get 'access_token data)))
+    (cond
+     ((plist-get response :error)
+      (user-error "The token endpoint did not answer: %s" (plist-get response :error)))
+     ((stringp token) (cons token (alist-get 'expires_in data)))
+     (t (user-error "No token: %s"
+                    (or (alist-get 'error_description data) (alist-get 'error data)
+                        (format "HTTP %s" (plist-get response :status))))))))
+
+(defun heks/openapi--fetch-token (url params client-id client-secret callback)
+  "Ask URL for a token and call CALLBACK with (TOKEN . SECONDS) or (:error . TEXT)."
+  (heks/openapi--send
+   (heks/openapi--token-request url params client-id client-secret)
+   (lambda (response)
+     (funcall callback
+              (condition-case err
+                  (heks/openapi--token-of response)
+                (user-error (cons :error (error-message-string err))))))))
+
+(defun heks/openapi--authorization-code
+    (flow client-id client-secret scopes callback &optional timeout)
+  "Run the authorization code FLOW in the browser, then CALLBACK with the token.
+
+A listener on 127.0.0.1 waits up to TIMEOUT seconds (300) for the provider
+to send the browser back with a code; the `state' it carries has to be the
+one sent, or the answer is refused.  CALLBACK gets (TOKEN . SECONDS) or
+\(:error . TEXT)."
+  (let* ((verifier (heks/openapi--random-text 48))
+         (state (heks/openapi--random-text 16))
+         (token-url (heks/openapi-text (heks/openapi-get flow "tokenUrl")))
+         (finished nil) (timer nil) (seen "")
+         (listener nil)
+         (finish (lambda (result)
+                   (unless finished
+                     (setq finished t)
+                     (when timer (cancel-timer timer))
+                     (when (process-live-p listener) (delete-process listener))
+                     (funcall callback result)))))
+    (setq listener
+          (make-network-process
+           :name "heks-openapi-oauth" :server t :host "127.0.0.1" :service t
+           :family 'ipv4 :noquery t
+           :filter
+           (lambda (process input)
+             (setq seen (concat seen input))
+             (when (string-match "\\`GET \\([^ ]+\\) HTTP" seen)
+               (let* ((target (url-generic-parse-url (concat "http://x" (match-string 1 seen))))
+                      (query (url-parse-query-string (or (cdr (url-path-and-query target)) "")))
+                      (code (cadr (assoc "code" query)))
+                      (given-state (cadr (assoc "state" query)))
+                      (ok (and code (equal given-state state))))
+                 (process-send-string
+                  process
+                  (concat "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                          "Connection: close\r\n\r\n"
+                          (if ok "Authorized. You can close this tab and return to Emacs."
+                            "Not authorized. Return to Emacs.")))
+                 (delete-process process)
+                 (if (not ok)
+                     (funcall finish (cons :error "The provider answered without a code, or with a state that is not ours"))
+                   (heks/openapi--fetch-token
+                    token-url
+                    `(("grant_type" "authorization_code") ("code" ,code)
+                      ("redirect_uri" ,(format "http://127.0.0.1:%d/callback"
+                                               (process-contact listener :service)))
+                      ("code_verifier" ,verifier))
+                    client-id client-secret finish)))))))
+    (setq timer (run-at-time (or timeout 300) nil
+                             (lambda () (funcall finish (cons :error "Timed out waiting for the browser")))))
+    (let ((url (concat (heks/openapi-text (heks/openapi-get flow "authorizationUrl"))
+                       (if (string-match-p "\\?" (heks/openapi-text (heks/openapi-get flow "authorizationUrl")))
+                           "&" "?")
+                       (url-build-query-string
+                        `(("response_type" "code") ("client_id" ,client-id)
+                          ("redirect_uri" ,(format "http://127.0.0.1:%d/callback"
+                                                   (process-contact listener :service)))
+                          ("scope" ,(string-join scopes " ")) ("state" ,state)
+                          ("code_challenge" ,(heks/openapi--pkce-challenge verifier))
+                          ("code_challenge_method" "S256"))))))
+      (kill-new url)
+      (message "Approve in the browser; the link is also on the kill ring")
+      (browse-url url))
+    listener))
+
+(defun heks/openapi-preview--store-token (scheme-name result)
+  "Keep RESULT, what a flow ended with, as the credential of SCHEME-NAME."
+  (if (eq (car result) :error)
+      (message "Authorization failed: %s" (cdr result))
+    (setf (alist-get scheme-name heks/openapi-preview--credentials nil nil #'equal)
+          (car result))
+    (setf (alist-get scheme-name heks/openapi-preview--expiries nil nil #'equal)
+          (and (numberp (cdr result)) (+ (float-time) (cdr result))))
+    (force-mode-line-update)
+    (message "Authorized %s%s" scheme-name
+             (if (numberp (cdr result)) (format " for %d s" (cdr result)) ""))))
+
+(defun heks/openapi--oauth-secret (scheme-name suffix prompt &optional secret)
+  "Return the client id or secret of SCHEME-NAME: from `OPENAPI_<SCHEME>_SUFFIX' or asked."
+  (let ((variable (getenv (format "OPENAPI_%s_%s"
+                                  (upcase (replace-regexp-in-string "[^A-Za-z0-9]" "_" scheme-name))
+                                  suffix))))
+    (cond ((and variable (not (string-empty-p variable))) variable)
+          (secret (read-passwd prompt))
+          (t (read-string prompt)))))
+
+(defun heks/openapi-preview--run-oauth (spec scheme-name flows)
+  "Run one of FLOWS of SCHEME-NAME in SPEC, in the current preview."
+  (let* ((preview (current-buffer))
+         (kind (if (cdr flows)
+                   (completing-read "Flow: " (mapcar #'car flows) nil t)
+                 (caar flows)))
+         (flow (cdr (assoc kind flows)))
+         (base (heks/openapi-preview--base))
+         (token-url (url-expand-file-name
+                     (or (heks/openapi-text (heks/openapi-get flow "tokenUrl")) "") base))
+         (scopes-known (and (hash-table-p (heks/openapi-get flow "scopes"))
+                            (heks/openapi--sorted-keys (heks/openapi-get flow "scopes"))))
+         (scopes (if scopes-known
+                     (completing-read-multiple "Scopes: " scopes-known)
+                   (split-string (read-string "Scopes (space separated): ") " " t)))
+         (client-id (heks/openapi--oauth-secret scheme-name "CLIENT_ID" "Client id: "))
+         (client-secret (heks/openapi--oauth-secret scheme-name "CLIENT_SECRET"
+                                                    "Client secret (empty for a public client): " t))
+         (done (lambda (result)
+                 (with-current-buffer preview
+                   (heks/openapi-preview--store-token scheme-name result)))))
+    (pcase kind
+      ("clientCredentials"
+       (heks/openapi--fetch-token
+        token-url `(("grant_type" "client_credentials") ("scope" ,(string-join scopes " ")))
+        client-id client-secret done))
+      ("password"
+       (heks/openapi--fetch-token
+        token-url `(("grant_type" "password") ("scope" ,(string-join scopes " "))
+                    ("username" ,(read-string "Username: "))
+                    ("password" ,(read-passwd "Password: ")))
+        client-id client-secret done))
+      (_
+       (let ((flow (copy-hash-table flow)))
+         (puthash "tokenUrl" token-url flow)
+         (heks/openapi--authorization-code flow client-id client-secret scopes done))))))
+
+;;;
+;;; The commands
+;;;
+
+(defun heks/openapi-preview--operation-at-point (spec)
+  "Return the operation of SPEC the heading at point belongs to."
+  (let ((path (org-entry-get nil "PATH" t))
+        (method (org-entry-get nil "METHOD" t)))
+    (unless (and path method)
+      (user-error "Point is not on an operation"))
+    (when (org-entry-get nil "WEBHOOK" t)
+      (user-error "A webhook is called by the API, not to it"))
+    (or (heks/openapi--find-operation spec path method)
+        (user-error "%s %s is no longer in the specification" (upcase method) path))))
+
+(defun heks/openapi-preview-execute ()
+  "Call the operation at point: ask for its values, send it, show the answer."
+  (interactive)
+  (unless (buffer-live-p heks/openapi-preview--source)
+    (user-error "The specification this shows is no longer open"))
+  (let* ((preview (current-buffer))
+         (spec (or (heks/openapi-parse heks/openapi-preview--source)
+                   (user-error "The specification cannot be read")))
+         (operation (heks/openapi-preview--operation-at-point spec))
+         (key (format "%s %s" (plist-get operation :method) (plist-get operation :path)))
+         (values (heks/openapi--ask-parameters
+                  spec
+                  (heks/openapi--declared-parameters
+                   spec (plist-get operation :operation) (plist-get operation :item))
+                  (cdr (assoc key heks/openapi-preview--values))))
+         (base (let ((own (car (heks/openapi--operation-servers operation))))
+                 (if (and own (not heks/openapi-preview--server)
+                          (string-match-p "\\`https?://" own))
+                     own
+                   (heks/openapi-preview--base))))
+         (credentials (heks/openapi-preview--credentials-for spec operation)))
+    (setf (alist-get key heks/openapi-preview--values nil nil #'equal) values)
+    (heks/openapi--ask-body
+     spec operation (cdr (assoc (concat "body " key) heks/openapi-preview--values))
+     (lambda (media-type body)
+       (with-current-buffer preview
+         (when body
+           (setf (alist-get (concat "body " key) heks/openapi-preview--values nil nil #'equal)
+                 body))
+         (let* ((request (heks/openapi-build-request
+                          spec operation :base base :values values :body body
+                          :media-type media-type :credentials credentials))
+                (title (format "%s %s" (upcase (plist-get operation :method))
+                               (plist-get operation :path)))
+                (send nil))
+           (setq send (lambda ()
+                        (message "Sending %s…" title)
+                        (heks/openapi--send
+                         request
+                         (lambda (response)
+                           (heks/openapi--show-response title request response send)))))
+           (funcall send)))))))
+
+(defun heks/openapi-preview-copy-curl ()
+  "Copy the example request of the operation at point as a curl command."
+  (interactive)
+  (save-excursion
+    (let ((start (progn (org-back-to-heading t)
+                        (while (> (org-current-level) 2) (org-up-heading-safe))
+                        (point)))
+          (end (save-excursion (org-end-of-subtree t t) (point))))
+      (if (re-search-forward "^#\\+begin_src sh\n\\(\\(?:.*\n\\)*?\\)#\\+end_src" end t)
+          (progn (kill-new (string-trim-right (match-string-no-properties 1)))
+                 (message "Copied the curl command"))
+        (goto-char start)
+        (user-error "There is no example request here")))))
+
+(defun heks/openapi-preview-server ()
+  "Choose the server the examples and the requests of this preview use.
+
+What is typed is accepted too, so that a service running on this machine
+is one answer away."
+  (interactive)
+  (let* ((spec (or (heks/openapi-parse heks/openapi-preview--source)
+                   (user-error "The specification cannot be read")))
+         (choice (completing-read
+                  "Server: "
+                  (or (heks/openapi--servers spec)
+                      (list (or (heks/openapi-server-url heks/openapi-preview--source) "")))
+                  nil nil nil nil heks/openapi-preview--server)))
+    (setq heks/openapi-preview--server (and (not (string-empty-p choice)) choice))
+    (heks/openapi-preview-refresh)))
+
+(defun heks/openapi-preview-authorize ()
+  "Give the credential of one of the security schemes, for this preview only."
+  (interactive)
+  (let* ((spec (or (heks/openapi-parse heks/openapi-preview--source)
+                   (user-error "The specification cannot be read")))
+         (components (heks/openapi-get spec "components"))
+         (schemes (and (hash-table-p components)
+                       (heks/openapi-get components "securitySchemes")))
+         (names (and (hash-table-p schemes) (heks/openapi--sorted-keys schemes))))
+    (unless names
+      (user-error "The specification declares no security schemes"))
+    (let* ((name (completing-read "Authorize scheme (or `forget'): "
+                                  (append names '("forget")) nil t))
+           (flows (and (not (equal name "forget"))
+                       (heks/openapi--oauth-flows spec name))))
+      (cond
+       ((equal name "forget")
+        (setq heks/openapi-preview--credentials nil
+              heks/openapi-preview--expiries nil))
+       ;; An OAuth scheme is asked of its provider; one that has no flow this
+       ;; runs, or a scheme of another kind, is given the credential.
+       (flows (heks/openapi-preview--run-oauth spec name flows))
+       (t (setf (alist-get name heks/openapi-preview--credentials nil nil #'equal)
+                (read-passwd (format "Credential for %s: " name)))))
+      (force-mode-line-update))))
 
 ;;
 ;; ====== Calling it ======
@@ -1213,7 +3305,9 @@ and an `imenu' that lists the operations by tag."
   :lighter " OpenAPI"
   (if heks/openapi-mode
       (progn (heks/openapi-check-setup)
-             (heks/openapi-imenu-setup))
+             (heks/openapi-imenu-setup)
+             (add-hook 'after-save-hook #'heks/openapi-preview--follow nil t))
+    (remove-hook 'after-save-hook #'heks/openapi-preview--follow t)
     (remove-hook 'flymake-diagnostic-functions #'heks/openapi-flymake t)))
 
 (defun heks/openapi--maybe-enable ()

@@ -58,6 +58,7 @@ described only by a letter.
 | ~C-d~ | diagrams: Mermaid |
 | ~C-f~ | JSON log view: filtering, kept off `C-c f' (font sizes) |
 | ~C-g~ | JSON log view: filtering by raw text, kept off `C-c g' (Guile and Guix) |
+| ~C-k~ | OpenAPI request body: thrown away, as `C-c C-c' sends it |
 | ~C-t~ | JSON log view: the menu of its own commands |
 | ~E~ | Elixir: Mix's tasks and an IEx |
 | ~R~ | Rust: Cargo, its tools and the debugger |
@@ -313,7 +314,8 @@ in every other topic.
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
-| ~C-c C-c~ | ~json-log-view-clear-filter~ | the filter on this buffer's log lines, cleared | dev-kubernetes.el (a mode's own map) |
+| ~C-c C-c~ | ~json-log-view-clear-filter~ | the filter on this buffer's log lines, cleared, or the request body sent | dev-kubernetes.el (a mode's own map) |
+| ~C-c C-c~ | ~heks/openapi-body-send~ | the filter on this buffer's log lines, cleared, or the request body sent | openapi.el (a mode's own map) |
 
 ** ~C-c C-d~ diagrams: Mermaid
 
@@ -337,6 +339,12 @@ in every other topic.
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
 | ~C-c C-g~ | ~json-log-view-grep-filter~ | the log lines in this buffer, filtered by a regexp on their raw text | dev-kubernetes.el (a mode's own map) |
+
+** ~C-c C-k~ OpenAPI request body: thrown away, as `C-c C-c' sends it
+
+| Key | Command | What it does | In |
+|-----+---------+--------------+----|
+| ~C-c C-k~ | ~heks/openapi-body-cancel~ | the request body, thrown away | openapi.el (a mode's own map) |
 
 ** ~C-c C-t~ JSON log view: the menu of its own commands
 
