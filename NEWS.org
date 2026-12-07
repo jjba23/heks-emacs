@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.51.0 (2026-12-07)
+
+*** Changed
+
+- *A project's environment is loaded without a key.*  ~direnv-mode~ is on from the start, so a buffer in a directory with an allowed ~.envrc~ has the environment that file exports, and every program started from that buffer has it too.  That is the whole of the language-server story: eglot runs its server in the buffer's own environment, so a Rust checkout that pins its toolchain in a Guix shell or a Nix dev shell is served by that shell's ~rust-analyzer~ instead of the host's, which is what proc-macro expansion needs -- a server paired with a ~rustc~ whose sysroot carries no ~rust-analyzer-proc-macro-srv~ expands no macro at all, and says so as "cannot find proc-macro server in sysroot `/usr'".  ~C-c e d~ still toggles the mode and ~C-c e a~ still allows a new ~.envrc~.  ~maak.el~ is pinned at 0.11.0 from its own forge as well: the Codeberg trunk the recipe named stopped at 0.9.3, so ~C-c m r~ was reading tasks with a package two releases behind the one that reads YAML, TOML and JSON task files and shows the ~#:depends~ and ~#:example~ a task declares.  ~maak lint~ passes with both (193 checks) and ~maak test~ runs 362 tests, 361 as expected, the skipped one being terraform's absence from this machine.
+
 ** v1.50.1 (2026-12-05)
 
 *** Changed
