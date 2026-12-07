@@ -42,8 +42,16 @@
 ;; of environment variables based on directory.  The environment a project
 ;; needs is its own topic, `C-c e', which Docker and the databases used to
 ;; share with it.
+;;
+;; It is on from the start because a language server is only as good as the
+;; toolchain it is started with: eglot runs the server in the buffer's own
+;; environment, so a project's `.envrc' -- a Guix shell, a Nix dev shell -- is
+;; what decides which `rustc' answers it, and a `rustc' whose sysroot carries
+;; no `rust-analyzer-proc-macro-srv' is one where every proc macro in the file
+;; fails to expand.
 (use-package direnv
   :ensure t
+  :init (direnv-mode 1)
   :bind (("C-c e d" . direnv-mode)
          ("C-c e a" . direnv-allow)))
 
