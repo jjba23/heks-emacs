@@ -852,10 +852,10 @@
 		     "2f6b8d7a6317e42c953c5119b0119ddb337e0a5f"))
  (maak.el :source "elpaca-menu-lock-file" :recipe
 	  (:source "elpaca-menu-lock-file" :package "maak.el" :id
-		   maak.el :host codeberg :repo "jjba23/maak.el"
+		   maak.el :host github :repo "jjba23/maak.el"
 		   :branch "trunk" :type git :protocol https :inherit
 		   t :depth treeless :ref
-		   "459cb47e6e64230f7c2a1d8cb00f6f01b353b547"))
+		   "9498a6ec2d6d6ee26b860da9e67bd4570a7628d0"))
  (magit :source "elpaca-menu-lock-file" :recipe
 	(:package "magit" :fetcher github :repo "magit/magit" :files
 		  ("lisp/magit*.el" "lisp/git-*.el" "docs/magit.texi"

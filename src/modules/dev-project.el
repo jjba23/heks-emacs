@@ -37,7 +37,9 @@
   (editorconfig-mode 1))
 
 (use-package maak.el
-  :ensure (:host codeberg :repo "jjba23/maak.el" :branch "trunk")
+  ;; The package's forge is GitHub: the Codeberg repository stopped at v0.9.3,
+  ;; so a pin there is a configuration without the two releases since.
+  :ensure (:host github :repo "jjba23/maak.el" :branch "trunk")
   :demand t
   :bind ("C-c m r" . maak-run-task))
 
