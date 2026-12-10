@@ -7,6 +7,14 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.54.0 (2026-12-10)
+
+*** Added
+
+- *SQLite, beside PostgreSQL and MongoDB.*  A connection of ~:type sqlite~ with a ~:file~ -- or any file opened with ~C-c d d o~ -- runs through ~sqlite3~ with the grid, the schema browser (tables, columns with ~PK~, indexes), completion, history, the ER diagram from its foreign keys and ~EXPLAIN QUERY PLAN~ with ~SCAN~ and ~SEARCH~ marked; ~:read-only~ opens it with ~-readonly~.  Tested against the real ~sqlite3~.  ~C-c d d b~ runs the region or buffer as one script and shows the answer of its last statement, and a script is asked about when any statement in it deletes or updates without a ~WHERE~.
+- *More colour.*  A NULL is ~∅~ in a lighter face, not an empty string, and a grid colours numbers, booleans, timestamps, UUIDs and JSON; SQL buffers colour casts, ~$1~, JSON operators and PostgreSQL's own keywords; a ~.mongo~ file colours operators, BSON constructors, calls and the destructive ones; a ~.http~ file colours its method by kind, URL, query, headers (secret ones in a warning colour), directives, ~{{values}}~ and JSON body.
+- *curl in and out.*  ~p~ in the HTTP menu turns a copied curl command into a request in ~requests.http~, its secrets kept out of the file and working for the session; ~w~ in that menu copies the request at point as curl, masked.
+
 ** v1.53.0 (2026-12-10)
 
 *** Added

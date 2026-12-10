@@ -72,6 +72,23 @@ from the environment variable of the same name."
 (defvar heks/http--bases nil
   "Alist of project key to the URL `{{base}}' stands for there.")
 
+(defvar heks/http--session-secrets nil
+  "Alist of the environment-variable name of a secret to its value, for this session.
+
+What a request that was saved or pasted had in a secret header, so that the
+`{{AUTHORIZATION}}' it was saved with works now without the secret ever being
+in a file.  An environment variable of the same name takes over in a new session.")
+
+(defun heks/http--env-name (name)
+  "Return NAME as the environment variable a saved request reads it from."
+  (upcase (replace-regexp-in-string "[^A-Za-z0-9]" "_" name)))
+
+(defun heks/http--keep-secrets (request)
+  "Remember the secret headers of REQUEST for this session, under the names a saved one uses."
+  (dolist (name (plist-get request :secrets))
+    (setf (alist-get (heks/http--env-name name) heks/http--session-secrets nil nil #'equal)
+          (cdr (assoc name (plist-get request :headers))))))
+
 (defun heks/http--key ()
   "Return the project the current buffer belongs to, as a directory name."
   (expand-file-name
@@ -191,6 +208,7 @@ secret belongs."
         (cdr (assoc name file-variables))
         (cdr (assoc name heks/http-variables))
         (and (equal name "base") (heks/http--base))
+        (cdr (assoc name heks/http--session-secrets))
         (let ((value (getenv name))) (and value (not (string-empty-p value)) value)))))
 
 (defun heks/http--substitute (text resolver &optional depth)
@@ -222,10 +240,6 @@ secret belongs."
           :body (and (plist-get block :body) (funcall fill (plist-get block :body)))
           :expect (plist-get block :expect)
           :secrets (seq-filter #'heks/http--secret-name-p (mapcar #'car headers)))))
-
-(defun heks/http--env-name (name)
-  "Return NAME as the environment variable a saved request reads it from."
-  (upcase (replace-regexp-in-string "[^A-Za-z0-9]" "_" name)))
 
 (defun heks/http--saved-block (request name)
   "Return REQUEST as a block that holds no secret, for a file: they are `{{VARIABLES}}'."
@@ -318,18 +332,54 @@ secret belongs."
     map)
   "Keys of a `.http' buffer.")
 
+(defun heks/http--json-matcher (regexp)
+  "Return a font-lock matcher of REGEXP that only matches on lines that look like JSON.
+
+A line is JSON when it begins with a bracket, a quote, a comma or a digit:
+a header never does, and a request line begins with its method."
+  (lambda (limit)
+    (let ((found nil))
+      (while (and (not found) (re-search-forward regexp limit t))
+        (when (save-excursion (goto-char (match-beginning 0))
+                              (beginning-of-line)
+                              (looking-at-p "[ \t]*[][{}\",0-9-]"))
+          (setq found t)))
+      found)))
+
+(defconst heks/http-font-lock-keywords
+  `(("^###.*$" 0 font-lock-comment-face)
+    ("^[#/]\\{1,2\\} *\\(@[a-z]+\\)[ \t]+\\([^=\n]+\\)\\(?:=[ \t]*\\(.*\\)\\)?$"
+     (1 font-lock-preprocessor-face)
+     (2 font-lock-constant-face)
+     (3 font-lock-string-face nil t))
+    ("^[#/]\\{1,2\\} .*$" 0 font-lock-comment-face)
+    ("^\\(GET\\)\\_>" 1 'success)
+    ("^\\(POST\\)\\_>" 1 font-lock-function-name-face)
+    ("^\\(PUT\\|PATCH\\)\\_>" 1 'warning)
+    ("^\\(DELETE\\)\\_>" 1 'error)
+    ("^\\(HEAD\\|OPTIONS\\|TRACE\\)\\_>" 1 'shadow)
+    ("^[A-Z]+[ \t]+\\(\\S-+\\)" 1 font-lock-string-face)
+    ("[?&]\\([A-Za-z0-9_.-]+\\)=" 1 font-lock-variable-name-face t)
+    ("[ \t]\\(HTTP/[0-9.]+\\)[ \t]*$" 1 'shadow)
+    ("^\\(?:Authorization\\|Proxy-Authorization\\|Cookie\\|X-Api-Key\\|X-Auth-Token\\|X-Access-Token\\):[ \t]*\\(.*\\)$"
+     1 'warning t)
+    ("^\\(@[A-Za-z_][A-Za-z0-9_]*\\)[ \t]*=" 1 font-lock-variable-name-face)
+    ("{{[^}\n]*}}" 0 font-lock-constant-face t)
+    ("^\\([A-Za-z][A-Za-z0-9-]*\\):" 1 font-lock-type-face)
+    (,(heks/http--json-matcher "\\(\"\\(?:[^\"\\\\\n]\\|\\\\.\\)*\"\\)[ \t]*:") 1 'font-lock-property-name-face)
+    (,(heks/http--json-matcher "\"\\(?:[^\"\\\\\n]\\|\\\\.\\)*\"") 0 font-lock-string-face)
+    (,(heks/http--json-matcher "\\_<-?[0-9]+\\(?:\\.[0-9]+\\)?\\(?:[eE][-+]?[0-9]+\\)?\\_>") 0 font-lock-constant-face)
+    (,(heks/http--json-matcher "\\_<\\(?:true\\|false\\|null\\)\\_>") 0 font-lock-keyword-face))
+  "What a `.http' file is drawn with: the method by its kind, the URL and its
+query, headers, the ones that carry a secret in a warning colour, `{{values}}',
+the directives, and a JSON body.")
+
 (define-derived-mode heks/http-mode text-mode "HTTP"
   "Requests in a file: `###' between them, `{{name}}' for a value.
 
 \\{heks/http-mode-map}"
-  (setq-local comment-start "# ")
-  (font-lock-add-keywords
-   nil '(("^###.*$" 0 'font-lock-comment-face)
-         ("^[#/]\\{1,2\\} *@[a-z]+" 0 'font-lock-preprocessor-face)
-         ("^\\(GET\\|POST\\|PUT\\|PATCH\\|DELETE\\|HEAD\\|OPTIONS\\) " 1 'font-lock-keyword-face)
-         ("^\\(@[A-Za-z_][A-Za-z0-9_]*\\)[ \t]*=" 1 'font-lock-variable-name-face)
-         ("{{[^}\n]*}}" 0 'font-lock-constant-face)
-         ("^\\([A-Za-z][A-Za-z0-9-]*\\):" 1 'font-lock-type-face))))
+  (setq-local comment-start "# "
+              font-lock-defaults '(heks/http-font-lock-keywords nil nil)))
 
 (add-to-list 'auto-mode-alist '("\\.http\\'" . heks/http-mode))
 
@@ -599,19 +649,25 @@ secret belongs."
   (puthash (heks/http--request-key heks/http--request) expected heks/http--expectations)
   (heks/http--check heks/http--request heks/http--response))
 
-(defun heks/http-save (name)
-  "Add this request to the project's `requests.http', as NAME, without its secrets."
-  (interactive (list (read-string "Name: " (car (split-string (buffer-name) "[*]" t)))))
+(defun heks/http--append-block (block)
+  "Add BLOCK to the project's `requests.http' and return the file."
   (let ((file (expand-file-name "requests.http" (heks/http--key))))
     (with-temp-buffer
       (when (file-exists-p file) (insert-file-contents file))
       (goto-char (point-max))
       (unless (or (bobp) (bolp)) (insert "\n"))
       (unless (bobp) (insert "\n"))
-      (insert (heks/http-serialize (heks/http--saved-block heks/http--request name)))
+      (insert (heks/http-serialize block))
       (write-region nil nil file nil 'silent))
-    (message "Saved in %s; the secrets are {{VARIABLES}} read from the environment"
-             (abbreviate-file-name file))))
+    file))
+
+(defun heks/http-save (name)
+  "Add this request to the project's `requests.http', as NAME, without its secrets."
+  (interactive (list (read-string "Name: " (car (split-string (buffer-name) "[*]" t)))))
+  (heks/http--keep-secrets heks/http--request)
+  (message "Saved in %s; the secrets are {{VARIABLES}}, kept for this session and read from the environment after"
+           (abbreviate-file-name
+            (heks/http--append-block (heks/http--saved-block heks/http--request name)))))
 
 (defun heks/http-edit ()
   "Change this request in a buffer and send it again."
@@ -667,6 +723,81 @@ secret belongs."
   (interactive)
   (require 'transient)
   (heks/http-response-menu))
+
+;;
+;; ====== curl, in and out ======
+;;
+
+(defun heks/http-parse-curl (command)
+  "Return the request a `curl' COMMAND makes, as a block.
+
+The command is only read, never run.  `-X', `-H', `-d' and its relatives,
+`--json', `-u', `-A', `-b' and the URL are understood; the other options
+are ignored.  A body without `-X' makes a POST, as it does for curl."
+  (let ((words (split-string-shell-command (replace-regexp-in-string "\\\\\n[ \t]*" " " command)))
+        (method nil) (url nil) (headers nil) (data nil))
+    (when (equal (car words) "curl") (pop words))
+    (while words
+      (let ((word (pop words)))
+        (cond
+         ((member word '("-X" "--request")) (setq method (upcase (or (pop words) ""))))
+         ((member word '("-H" "--header"))
+          (let ((header (or (pop words) "")))
+            (when (string-match "\\`\\([^:]+\\):[ \t]*\\(.*\\)\\'" header)
+              (push (cons (match-string 1 header) (match-string 2 header)) headers))))
+         ((member word '("-d" "--data" "--data-raw" "--data-binary" "--data-ascii" "--data-urlencode"))
+          (let ((piece (or (pop words) "")))
+            (setq data (if data (concat data "&" piece) piece))))
+         ((equal word "--json")
+          (setq data (pop words))
+          (push '("Accept" . "application/json") headers)
+          (push '("Content-Type" . "application/json") headers))
+         ((member word '("-u" "--user"))
+          (push (cons "Authorization"
+                      (concat "Basic " (base64-encode-string
+                                        (encode-coding-string (or (pop words) "") 'utf-8) t)))
+                headers))
+         ((member word '("-A" "--user-agent")) (push (cons "User-Agent" (or (pop words) "")) headers))
+         ((member word '("-b" "--cookie")) (push (cons "Cookie" (or (pop words) "")) headers))
+         ((equal word "--url") (setq url (pop words)))
+         ((string-match-p "\\`\\(?:https?://\\|{{\\)" word) (setq url word)))))
+    (unless url (user-error "That curl command has no URL"))
+    (let ((method (or method (if data "POST" "GET"))))
+      (list :name (format "%s %s" method url) :method method :url url
+            :headers (nreverse headers) :body data))))
+
+(defun heks/http-paste-curl (&optional send)
+  "Make a request of a curl command -- the one just copied, or typed -- and keep it.
+
+It is added to the project's `requests.http' with its secrets as
+`{{VARIABLES}}', which work for this session.  With SEND it is sent as well."
+  (interactive "P")
+  (let* ((clip (ignore-errors (current-kill 0 t)))
+         (block (heks/http-parse-curl
+                 (if (and clip (string-match-p "\\`[ \t\n]*curl\\b" clip))
+                     clip
+                   (read-string "curl command: "))))
+         (name (read-string "Name: " (plist-get block :name)))
+         (request (list :method (plist-get block :method) :url (plist-get block :url)
+                        :shown-url (plist-get block :url) :headers (plist-get block :headers)
+                        :body (plist-get block :body)
+                        :secrets (seq-filter #'heks/http--secret-name-p
+                                             (mapcar #'car (plist-get block :headers)))))
+         (file (progn (heks/http--keep-secrets request)
+                      (heks/http--append-block (heks/http--saved-block request name)))))
+    (if send
+        (heks/http--send request name)
+      (find-file file)
+      (goto-char (point-max))
+      (message "Added to %s; C-c C-c sends it" (abbreviate-file-name file)))))
+
+(defun heks/http-copy-curl ()
+  "Copy the request around point as a curl command, its secrets masked."
+  (interactive)
+  (pcase-let ((`(,block ,variables) (heks/http--block-at-point)))
+    (unless block (user-error "There is no request here"))
+    (kill-new (heks/openapi--curl-of (heks/http--request block (heks/http--resolver variables))))
+    (message "Copied the curl command, with its secrets masked")))
 
 ;;
 ;; ====== Requests in the project's files ======

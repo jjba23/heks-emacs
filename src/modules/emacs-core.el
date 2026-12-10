@@ -89,7 +89,7 @@
     ("a" . "API and HTTP: OpenAPI specs and requests")
     ("b" . "breakpoints and the debugger: dape, GUD and Guile")
     ("c" . "containers: Docker")
-    ("d" . "databases: PostgreSQL and MongoDB")
+    ("d" . "databases: PostgreSQL, SQLite and MongoDB")
     ("e" . "environment: direnv")
     ("f" . "fonts and text size")
     ("g" . "Guile, Guix and Artanis")

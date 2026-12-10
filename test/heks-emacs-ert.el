@@ -6536,7 +6536,7 @@ OBS `_service' file is the XML that names a package's sources."
 (ert-deftest heks/db/no-secret-is-on-the-command-line ()
   (let ((conn '(:type postgres :uri "postgresql://me@db.test/app" :read-only t)))
     (should (equal (heks/db-psql-arguments conn)
-                   '("psql" "--no-psqlrc" "--csv" "--pset=pager=off"
+                   '("psql" "--no-psqlrc" "--csv" "--pset=pager=off" "--pset=null=∅"
                      "--set=ON_ERROR_STOP=1" "--dbname=postgresql://me@db.test/app" "-f" "-")))
     (should (member "PGOPTIONS=-c default_transaction_read_only=on"
                     (heks/db--environment conn)))
@@ -6751,6 +6751,163 @@ OBS `_service' file is the XML that names a package's sources."
   (dolist (menu '(heks/db-menu heks/http-response-menu heks/openapi-http-menu))
     (should (fboundp menu)))
   (should (string-match-p "no environment" (heks/openapi--menu-title))))
+
+;;
+;; Highlighting, SQLite, scripts, and curl in and out.
+;;
+
+(ert-deftest heks/db/a-cell-is-coloured-by-what-it-holds ()
+  (should (eq (heks/db--cell-face "∅") 'shadow))
+  (should (eq (heks/db--cell-face "t") 'font-lock-keyword-face))
+  (should (eq (heks/db--cell-face "-12.5") 'font-lock-constant-face))
+  (should (eq (heks/db--cell-face "2026-12-10 14:03:00+01") 'font-lock-type-face))
+  (should (eq (heks/db--cell-face "123e4567-e89b-12d3-a456-426614174000") 'shadow))
+  (should (eq (heks/db--cell-face "{\"a\":1}") 'font-lock-string-face))
+  (should-not (heks/db--cell-face "plain"))
+  (should (equal (get-text-property 0 'face (heks/db--display "∅")) 'shadow))
+  (should-not (heks/db--numeric-column-p '(("∅") ("")) 0))
+  (should (heks/db--numeric-column-p '(("1") ("∅") ("2")) 0))
+  (should (equal (heks/db--csv-encode '("a") '(("∅") ("x,y"))) "a\n\n\"x,y\"\n")))
+
+(ert-deftest heks/db/sqlite-is-run-by-its-own-program-and-a-connection-says-which ()
+  (should (equal (heks/db-sqlite-arguments '(:type sqlite :file "/tmp/x.db" :read-only t))
+                 '("sqlite3" "-bail" "-csv" "-header" "-nullvalue" "∅" "-readonly" "/tmp/x.db")))
+  (should-error (heks/db-sqlite-arguments '(:type sqlite)) :type 'user-error)
+  (let ((heks/db-connections '(("pg" :type postgres :uri "u")
+                               ("lite" :type sqlite :file "/tmp/x.db")
+                               ("m" :type mongo :uri "mongodb://h")))
+        (heks/db--adhoc nil))
+    (with-temp-buffer
+      (sql-mode)
+      (should (equal (plist-get (heks/db--connection) :name) "pg"))
+      (setq heks/db--choice "lite")
+      (should (eq (plist-get (heks/db--connection) :type) 'sqlite))
+      (heks/db--open-sqlite "/tmp/y.db")
+      (should (equal (plist-get (heks/db--connection) :file) "/tmp/y.db"))
+      (should (eq (plist-get (heks/db--connection) :type) 'sqlite)))
+    (with-temp-buffer
+      (js-mode)
+      (should (equal (plist-get (heks/db--connection) :name) "m")))))
+
+(ert-deftest heks/db/sqlite-answers-a-grid-with-its-nulls-marked-and-has-a-schema ()
+  (skip-unless (executable-find "sqlite3"))
+  (let* ((file (make-temp-file "heks-ert-" nil ".db"))
+         (connection (list :name "t" :type 'sqlite :file file))
+         (ask (lambda (code)
+                (let ((answer nil))
+                  (heks/db--query connection code (lambda (&rest result) (setq answer (or result 'none))) t)
+                  (let ((deadline (+ (float-time) 8)))
+                    (while (and (not answer) (< (float-time) deadline))
+                      (accept-process-output nil 0.1)))
+                  answer))))
+    (unwind-protect
+        (progn
+          (funcall ask "create table t(a integer primary key, b text); insert into t values (1,'x'),(2,NULL);")
+          (should (equal (seq-take (funcall ask "select * from t order by a") 2)
+                         '(("a" "b") (("1" "x") ("2" "∅")))))
+          (should (equal (seq-take (funcall ask (heks/db--script 'sqlite "create table u(z); select * from t;")) 2)
+                         '(("a" "b") (("1" "x") ("2" "∅")))))
+          (should (equal (nth 1 (funcall ask (heks/db--sql-for connection 'tables)))
+                         '(("main" "t" "table") ("main" "u" "table"))))
+          (should (equal (car (nth 1 (funcall ask (heks/db--sql-for connection 'columns "main" "t"))))
+                         '("0" "a" "INTEGER" "" "" "PK")))
+          (should (member '("main" "t" "b") (nth 1 (funcall ask (heks/db--sql-for connection 'names)))))
+          (should (string-match-p "SCAN" (mapconcat #'identity (mapcar #'car (nth 1 (funcall ask "explain query plan select * from t where b = 'x'"))) "\n"))))
+      (delete-file file))))
+
+(ert-deftest heks/db/a-script-shows-only-the-answer-of-its-last-statement ()
+  (should (equal (heks/db--script 'sqlite "create table a(x); insert into a values(1); select * from a;")
+                 ".output /dev/null\ncreate table a(x); insert into a values(1);\n.output stdout\nselect * from a;\n"))
+  (should (equal (heks/db--script 'postgres "begin; select 1")
+                 "\\o /dev/null\nbegin;\n\\o\nselect 1;\n"))
+  (should (equal (heks/db--script 'sqlite "select 1;") "select 1;"))
+  (should (equal (heks/db--script 'mongo "a; b") "a; b")))
+
+(ert-deftest heks/db/a-script-is-dangerous-if-any-of-its-statements-is ()
+  (should (heks/db-dangerous-p "select 1; delete from t"))
+  (should (heks/db-dangerous-p "select 1;\ndrop table x;"))
+  (should-not (heks/db-dangerous-p "select 1; delete from t where a = 1;")))
+
+(defun heks-ert--face-at (position)
+  "Return the faces of the character at POSITION as a list."
+  (ensure-list (get-text-property position 'face)))
+
+(ert-deftest heks/db/sql-and-mongo-scripts-get-their-own-highlighting ()
+  (with-temp-buffer
+    (sql-mode)
+    (heks/db-setup)
+    (insert "select a::int, $1, data->>'k' from t returning x")
+    (font-lock-mode 1)
+    (font-lock-ensure)
+    (goto-char (point-min))
+    (search-forward "::")
+    (should (memq 'font-lock-type-face (heks-ert--face-at (point))))
+    (search-forward "$1")
+    (should (memq 'font-lock-variable-name-face (heks-ert--face-at (1- (point)))))
+    (search-forward "->>")
+    (should (memq 'font-lock-builtin-face (heks-ert--face-at (1- (point))))))
+  (with-temp-buffer
+    (js-mode)
+    (setq buffer-file-name "/tmp/heks-ert.mongo")
+    (heks/db-mongo-setup)
+    (insert "db.users.find({age: {$gt: ObjectId('x')}}); db.users.drop()")
+    (font-lock-mode 1)
+    (font-lock-ensure)
+    (goto-char (point-min))
+    (search-forward "$gt")
+    (should (memq 'font-lock-builtin-face (heks-ert--face-at (- (point) 2))))
+    (search-forward "ObjectId")
+    (should (memq 'font-lock-type-face (heks-ert--face-at (- (point) 2))))
+    (search-forward "drop")
+    (should (memq 'warning (heks-ert--face-at (- (point) 2))))
+    (set-buffer-modified-p nil)))
+
+(ert-deftest heks/http/a-request-file-is-highlighted-method-url-secret-and-body ()
+  (with-temp-buffer
+    (heks/http-mode)
+    (insert "### x\n# @expect 2xx\nPOST {{base}}/p?a=1\nAuthorization: Bearer T\n"
+            "Content-Type: application/json\n\n{\"k\": 42, \"s\": \"v\", \"b\": true}\n")
+    (font-lock-mode 1)
+    (font-lock-ensure)
+    (let ((at (lambda (text &optional offset)
+                (goto-char (point-min))
+                (search-forward text)
+                (heks-ert--face-at (- (point) (or offset 1))))))
+      (should (memq 'font-lock-function-name-face (funcall at "POST")))
+      (should (memq 'font-lock-constant-face (funcall at "{{base}}")))
+      (should (memq 'font-lock-variable-name-face (funcall at "a=" 2)))
+      (should (memq 'warning (funcall at "Bearer")))
+      (should (memq 'font-lock-type-face (funcall at "Content-Type")))
+      (should (memq 'font-lock-property-name-face (funcall at "\"k\"" 2)))
+      (should (memq 'font-lock-string-face (funcall at "\"v\"" 2)))
+      (should (memq 'font-lock-constant-face (funcall at "42")))
+      (should (memq 'font-lock-keyword-face (funcall at "true"))))))
+
+(ert-deftest heks/http/a-curl-command-becomes-a-request ()
+  (let ((block (heks/http-parse-curl
+                (concat "curl -sS -X PUT 'https://x.test/a?b=1' \\\n"
+                        "  -H 'Content-Type: application/json' -H \"X-Id: 7\" \\\n"
+                        "  --data-raw '{\"a\": \"b c\"}'"))))
+    (should (equal (plist-get block :method) "PUT"))
+    (should (equal (plist-get block :url) "https://x.test/a?b=1"))
+    (should (equal (plist-get block :headers)
+                   '(("Content-Type" . "application/json") ("X-Id" . "7"))))
+    (should (equal (plist-get block :body) "{\"a\": \"b c\"}")))
+  ;; a body with no method is a POST, as curl has it, and -u is a Basic header
+  (let ((block (heks/http-parse-curl "curl https://x.test/p -u me:pw -d a=1 -d b=2")))
+    (should (equal (plist-get block :method) "POST"))
+    (should (equal (plist-get block :body) "a=1&b=2"))
+    (should (equal (cdr (assoc "Authorization" (plist-get block :headers))) "Basic bWU6cHc=")))
+  (should (equal (plist-get (heks/http-parse-curl "curl https://x.test/") :method) "GET"))
+  (should-error (heks/http-parse-curl "curl -s") :type 'user-error))
+
+(ert-deftest heks/http/a-pasted-secret-works-this-session-and-is-not-saved ()
+  (let* ((heks/http--session-secrets nil)
+         (request (list :method "GET" :url "https://x.test" :shown-url "https://x.test"
+                        :headers '(("Authorization" . "Bearer S")) :secrets '("Authorization"))))
+    (heks/http--keep-secrets request)
+    (should (equal (funcall (heks/http--resolver nil) "AUTHORIZATION") "Bearer S"))
+    (should-not (string-match-p "Bearer S" (heks/http-serialize (heks/http--saved-block request "x"))))))
 
 (unless (getenv "HEKS_ERT_NO_RUN")
   (ert-run-tests-batch-and-exit))

@@ -67,7 +67,7 @@ described only by a letter.
 | ~a~ | API and HTTP: OpenAPI specs and requests |
 | ~b~ | breakpoints and the debugger: dape, GUD and Guile |
 | ~c~ | containers: Docker |
-| ~d~ | databases: PostgreSQL and MongoDB |
+| ~d~ | databases: PostgreSQL, SQLite and MongoDB |
 | ~e~ | environment: direnv |
 | ~f~ | fonts and text size |
 | ~g~ | Guile, Guix and Artanis |
@@ -443,7 +443,7 @@ in every other topic.
 |-----+---------+--------------+----|
 | ~C-c c d~ | ~docker~ | the Docker transient | dev-tools.el |
 
-** ~C-c d~ databases: PostgreSQL and MongoDB
+** ~C-c d~ databases: PostgreSQL, SQLite and MongoDB
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|

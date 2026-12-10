@@ -3493,6 +3493,8 @@ command that made the request."
      [("c" "Call an operation" heks/openapi-call)
       ("h" "History" heks/http-history)
       ("f" "Saved requests" heks/http-saved)
+      ("p" "Paste a curl command" heks/http-paste-curl)
+      ("w" "Copy this .http request as curl" heks/http-copy-curl)
       ("n" "Request file" heks/http-open-file)]
      [("e" "Environment" heks/openapi-environment)
       ("a" "Authorize" heks/openapi-authorize)

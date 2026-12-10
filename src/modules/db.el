@@ -1,4 +1,4 @@
-;;; db.el --- PostgreSQL and MongoDB: query, read as grids, chart  -*- lexical-binding: t -*-
+;;; db.el --- PostgreSQL, SQLite and MongoDB: query, read as grids, chart  -*- lexical-binding: t -*-
 
 ;; SPDX-License-Identifier: MIT
 ;; Copyright © Josep Bigorra <jjbigorra@gmail.com>
@@ -39,15 +39,19 @@
 (require 'project)
 
 (defgroup heks/db nil
-  "Querying PostgreSQL and MongoDB."
+  "Querying PostgreSQL, SQLite and MongoDB."
   :group 'tools)
+
+(defconst heks/db-null-text "∅"
+  "What a grid shows for a NULL, so that it is not mistaken for an empty string.")
 
 (defcustom heks/db-connections nil
   "Named connections, as an alist of NAME to a property list.
 
-The properties are `:type' (`postgres' or `mongo'), `:uri', `:read-only'
-\(PostgreSQL only) and `:confirm'.  Without a `:uri' the program's own
-environment is used: `PGHOST' and the others, or `MONGODB_URI'."
+The properties are `:type' (`postgres', `sqlite' or `mongo'), `:uri',
+`:file' (SQLite's database), `:read-only' and `:confirm'.  Without a
+`:uri' the program's own environment is used: `PGHOST' and the others, or
+`MONGODB_URI'."
   :type '(alist :key-type string :value-type plist)
   :group 'heks/db)
 
@@ -97,9 +101,10 @@ environment is used: `PGHOST' and the others, or `MONGODB_URI'."
    (lambda (row)
      (concat (mapconcat
               (lambda (cell)
-                (if (string-match-p "[\",\n\r]" cell)
-                    (concat "\"" (string-replace "\"" "\"\"" cell) "\"")
-                  cell))
+                (let ((cell (if (equal cell heks/db-null-text) "" cell)))
+                  (if (string-match-p "[\",\n\r]" cell)
+                      (concat "\"" (string-replace "\"" "\"\"" cell) "\"")
+                    cell)))
               row ",")
              "\n"))
    (cons header rows) ""))
@@ -184,18 +189,25 @@ statements, or a nil LIMIT -- comes back as it was."
       sql)))
 
 (defun heks/db-dangerous-p (code &optional type)
-  "Return whether CODE, SQL or for TYPE `mongo' JavaScript, destroys data unasked."
-  (let ((case-fold-search t)
-        (text (string-trim
-               (replace-regexp-in-string
-                "/\\*\\(?:.\\|\n\\)*?\\*/" ""
-                (replace-regexp-in-string "--.*$" "" code)))))
+  "Return whether CODE, SQL or for TYPE `mongo' JavaScript, destroys data unasked.
+
+Every statement of an SQL script is looked at, and the meta commands a script
+is wrapped in (`\\o', `.output') are not statements."
+  (let* ((case-fold-search t)
+         (bare (string-trim
+                (replace-regexp-in-string
+                 "/\\*\\(?:.\\|\n\\)*?\\*/" ""
+                 (replace-regexp-in-string "--.*$" "" code))))
+         (text (if (eq type 'mongo) bare (replace-regexp-in-string "^[\\\\.][^\n]*$" "" bare))))
     (and (if (eq type 'mongo)
              (string-match-p
               "\\.\\(?:drop\\|dropDatabase\\)(\\|\\.\\(?:deleteMany\\|remove\\|updateMany\\)([ \t\n]*{[ \t\n]*}" text)
-           (or (string-match-p "\\`\\(?:drop\\|truncate\\)\\b" text)
-               (and (string-match-p "\\`\\(?:delete\\|update\\)\\b" text)
-                    (not (string-match-p "\\bwhere\\b" text)))))
+           (seq-some (lambda (statement)
+                       (let ((statement (string-trim statement)))
+                         (or (string-match-p "\\`\\(?:drop\\|truncate\\)\\b" statement)
+                             (and (string-match-p "\\`\\(?:delete\\|update\\)\\b" statement)
+                                  (not (string-match-p "\\bwhere\\b" statement))))))
+                     (split-string text ";" t)))
          t)))
 
 (defun heks/db--sql-literal (text)
@@ -244,10 +256,45 @@ rather than a signal."
 
 (defun heks/db-psql-arguments (connection)
   "Return the command that runs SQL on CONNECTION: the SQL arrives on stdin."
-  (append '("psql" "--no-psqlrc" "--csv" "--pset=pager=off" "--set=ON_ERROR_STOP=1")
+  (append (list "psql" "--no-psqlrc" "--csv" "--pset=pager=off"
+                (concat "--pset=null=" heks/db-null-text)
+                "--set=ON_ERROR_STOP=1")
           (and (plist-get connection :uri)
                (list (concat "--dbname=" (plist-get connection :uri))))
           '("-f" "-")))
+
+(defun heks/db-sqlite-arguments (connection)
+  "Return the command that runs SQL on the SQLite file of CONNECTION: the SQL is on stdin."
+  (append (list "sqlite3" "-bail" "-csv" "-header" "-nullvalue" heks/db-null-text)
+          (and (plist-get connection :read-only) '("-readonly"))
+          (list (expand-file-name
+                 (or (plist-get connection :file) (plist-get connection :uri)
+                     (user-error "A SQLite connection needs a :file"))))))
+
+(defun heks/db--split-last (script)
+  "Return SCRIPT as (BEFORE . LAST): its statements but the last, and the last.
+
+shortcut: this splits at the last `;' wherever it is, so a last statement
+with a `;' inside a string is cut in two; upgrade it with a tokenizer when
+that happens."
+  (let ((body (string-trim (replace-regexp-in-string ";[ \t\n;]*\\'" "" (string-trim script)))))
+    (if (string-match "\\(?:.\\|\n\\)*;" body)
+        (cons (string-trim (substring body 0 (match-end 0)))
+              (string-trim (substring body (match-end 0))))
+      (cons nil body))))
+
+(defun heks/db--script (type script)
+  "Return SCRIPT, for a database of TYPE, so that only its last statement answers.
+
+The program is told to send what the statements before it print to
+`/dev/null': a grid shows one answer, and the last is the one asked for."
+  (let ((parts (heks/db--split-last script)))
+    (if (or (null (car parts)) (not (memq type '(postgres sqlite))))
+        script
+      (pcase-let ((`(,off ,on) (if (eq type 'sqlite)
+                                   '(".output /dev/null" ".output stdout")
+                                 '("\\o /dev/null" "\\o"))))
+        (format "%s\n%s\n%s\n%s;\n" off (car parts) on (cdr parts))))))
 
 (defun heks/db--environment (connection)
   "Return the environment CONNECTION adds to its process."
@@ -289,30 +336,53 @@ grid wants them all, up to LIMIT for a `find'."
 (defvar-local heks/db--choice nil
   "The name of the connection this buffer runs on, or nil for the default.")
 
-(defun heks/db--default-type ()
-  "Return the kind of database the current buffer is a script for."
-  (if (derived-mode-p 'js-mode 'js-ts-mode 'js-json-mode) 'mongo 'postgres))
+(defvar heks/db--adhoc nil
+  "Connections opened by hand -- a SQLite file -- as an alist like `heks/db-connections'.")
+
+(defun heks/db--all-connections ()
+  "Return the configured connections and the ones opened by hand."
+  (append heks/db-connections heks/db--adhoc))
+
+(defun heks/db--mongo-buffer-p ()
+  "Return whether the current buffer is a script for MongoDB."
+  (and (derived-mode-p 'js-mode 'js-ts-mode 'js-json-mode) t))
 
 (defun heks/db--connection ()
   "Return the connection to use: the one chosen here, or the first of the buffer's kind."
-  (let* ((chosen (and heks/db--choice (assoc heks/db--choice heks/db-connections)))
-         (type (if chosen (plist-get (cdr chosen) :type) (heks/db--default-type)))
+  (let* ((chosen (and heks/db--choice (assoc heks/db--choice (heks/db--all-connections))))
+         (mongo (heks/db--mongo-buffer-p))
          (entry (or chosen
-                    (seq-find (lambda (entry) (eq (plist-get (cdr entry) :type) type))
-                              heks/db-connections))))
-    (append (list :name (or (car entry) (symbol-name type)))
+                    (seq-find (lambda (entry)
+                                (let ((type (plist-get (cdr entry) :type)))
+                                  (if mongo (eq type 'mongo) (memq type '(postgres sqlite)))))
+                              (heks/db--all-connections)))))
+    (append (list :name (or (car entry) (if mongo "mongo" "postgres")))
             (cdr entry)
-            (unless (plist-get (cdr entry) :type) (list :type type)))))
+            (unless (plist-get (cdr entry) :type) (list :type (if mongo 'mongo 'postgres))))))
 
 (defun heks/db-connect ()
   "Choose the connection this buffer's statements run on."
   (interactive)
-  (unless heks/db-connections
-    (user-error "No connections: set `heks/db-connections' (see its documentation)"))
+  (unless (heks/db--all-connections)
+    (user-error "No connections: set `heks/db-connections', or open a SQLite file"))
   (setq heks/db--choice
-        (completing-read "Connection: " (mapcar #'car heks/db-connections) nil t))
+        (completing-read "Connection: " (mapcar #'car (heks/db--all-connections)) nil t))
   (force-mode-line-update)
   (message "Statements here run on %s" heks/db--choice))
+
+(defun heks/db--open-sqlite (file)
+  "Make the SQLite FILE a connection, the one this buffer runs on, and return its name."
+  (let* ((file (expand-file-name file))
+         (name (file-name-nondirectory file)))
+    (setf (alist-get name heks/db--adhoc nil nil #'equal) (list :type 'sqlite :file file))
+    (setq heks/db--choice name)
+    name))
+
+(defun heks/db-open-sqlite (file)
+  "Open the SQLite database FILE: statements in this buffer run on it, and its tables are listed."
+  (interactive (list (read-file-name "SQLite database: " nil nil nil nil)))
+  (heks/db--open-sqlite file)
+  (heks/db-schema))
 
 (defun heks/db--connection-label ()
   "Return the connection this buffer uses, and how careful it is, as text."
@@ -395,14 +465,29 @@ grid wants them all, up to LIMIT for a `find'."
 
 (defun heks/db--numeric-column-p (rows index)
   "Return whether every filled cell of column INDEX in ROWS is a number."
-  (let ((cells (seq-remove #'string-empty-p
+  (let ((cells (seq-remove (lambda (cell) (or (string-empty-p cell) (equal cell heks/db-null-text)))
                            (mapcar (lambda (row) (or (nth index row) "")) rows))))
     (and cells (seq-every-p #'heks/db--numeric-p cells))))
 
+(defun heks/db--cell-face (text)
+  "Return the face a cell holding TEXT is drawn in, or nil for plain text."
+  (cond ((equal text heks/db-null-text) 'shadow)
+        ((member (downcase text) '("t" "f" "true" "false")) 'font-lock-keyword-face)
+        ((heks/db--numeric-p text) 'font-lock-constant-face)
+        ((string-match-p "\\`[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]\\(?:[ T][0-9:.+Zz-]*\\)?\\'" text)
+         'font-lock-type-face)
+        ((string-match-p (concat "\\`[0-9a-fA-F]\\{8\\}-[0-9a-fA-F]\\{4\\}-[0-9a-fA-F]\\{4\\}-"
+                                 "[0-9a-fA-F]\\{4\\}-[0-9a-fA-F]\\{12\\}\\'")
+                         text)
+         'shadow)
+        ((string-match-p "\\`[{[]" text) 'font-lock-string-face)))
+
 (defun heks/db--display (text)
-  "Return TEXT as one line, cut to `heks/db-column-width'."
-  (let ((line (string-replace "\n" "↵" text)))
-    (truncate-string-to-width line heks/db-column-width nil nil "…")))
+  "Return TEXT as one line, cut to `heks/db-column-width', in the face its kind has."
+  (let ((line (truncate-string-to-width (string-replace "\n" "↵" text)
+                                        heks/db-column-width nil nil "…"))
+        (face (heks/db--cell-face text)))
+    (if face (propertize line 'face face) line)))
 
 (defvar heks/db-result-mode-map
   (let ((map (make-sparse-keymap)))
@@ -680,6 +765,53 @@ ORDER BY a.attnum"
 WHERE schemaname = %s AND tablename = %s ORDER BY 1"
           (heks/db--sql-literal schema) (heks/db--sql-literal table)))
 
+(defconst heks/db--sqlite-tables-sql
+  "SELECT 'main' AS schema, name, type AS kind FROM sqlite_master
+WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  "SQLite's tables and views, in the shape the PostgreSQL query answers in.")
+
+(defconst heks/db--sqlite-names-sql
+  "SELECT 'main', m.name, p.name FROM sqlite_master m, pragma_table_info(m.name) p
+WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, p.cid"
+  "Every column of SQLite, for completion.")
+
+(defconst heks/db--sqlite-foreign-keys-sql
+  "SELECT m.name AS child, p.\"table\" AS parent, 'fk_' || m.name || '_' || p.\"from\" AS name
+FROM sqlite_master m, pragma_foreign_key_list(m.name) p WHERE m.type = 'table' ORDER BY 1, 2"
+  "SQLite's foreign keys, for the diagram.")
+
+(defun heks/db--sqlite-columns-sql (table)
+  "Return the query for the columns of TABLE in SQLite."
+  (format "SELECT cid AS \"#\", name AS \"column\", type,
+       CASE WHEN \"notnull\" THEN 'NOT NULL' ELSE '' END AS nullable,
+       coalesce(dflt_value, '') AS \"default\",
+       CASE WHEN pk > 0 THEN 'PK' ELSE '' END AS keys
+FROM pragma_table_info(%s) ORDER BY cid"
+          (heks/db--sql-literal table)))
+
+(defun heks/db--sqlite-indexes-sql (table)
+  "Return the query for the indexes of TABLE in SQLite."
+  (format "SELECT name AS \"index\", coalesce(sql, '(automatic)') AS definition FROM sqlite_master
+WHERE type = 'index' AND tbl_name = %s ORDER BY 1"
+          (heks/db--sql-literal table)))
+
+(defun heks/db--sql-for (connection what &optional schema table)
+  "Return the query that answers WHAT -- `tables', `columns', `indexes', `names'
+or `foreign-keys' -- on CONNECTION, for TABLE of SCHEMA."
+  (if (eq (plist-get connection :type) 'sqlite)
+      (pcase what
+        ('tables heks/db--sqlite-tables-sql)
+        ('names heks/db--sqlite-names-sql)
+        ('foreign-keys heks/db--sqlite-foreign-keys-sql)
+        ('columns (heks/db--sqlite-columns-sql table))
+        ('indexes (heks/db--sqlite-indexes-sql table)))
+    (pcase what
+      ('tables heks/db--tables-sql)
+      ('names heks/db--names-sql)
+      ('foreign-keys heks/db--foreign-keys-sql)
+      ('columns (heks/db--columns-sql schema table))
+      ('indexes (heks/db--indexes-sql schema table)))))
+
 (defconst heks/db--collections-code
   "const out = []; for (const n of db.getCollectionNames()) out.push({collection: n, documents: db.getCollection(n).estimatedDocumentCount()}); out"
   "The collections and how many documents each has.")
@@ -719,15 +851,15 @@ WHERE schemaname = %s AND tablename = %s ORDER BY 1"
   "Read the table and column names of this buffer's database, for completion."
   (interactive)
   (let ((connection (heks/db--connection)))
-    (unless (eq (plist-get connection :type) 'postgres)
-      (user-error "Completion reads a PostgreSQL schema"))
+    (when (eq (plist-get connection :type) 'mongo)
+      (user-error "Completion reads a SQL schema"))
     (heks/db--query
-     connection heks/db--names-sql
+     connection (heks/db--sql-for connection 'names)
      (lambda (header rows _elapsed)
        (ignore header)
        (let ((cache (make-hash-table :test #'equal)))
          (dolist (row rows)
-           (let ((table (if (equal (nth 0 row) "public") (nth 1 row)
+           (let ((table (if (member (nth 0 row) '("public" "main")) (nth 1 row)
                           (format "%s.%s" (nth 0 row) (nth 1 row)))))
              (puthash table (append (gethash table cache) (list (nth 2 row))) cache)))
          (setf (alist-get (plist-get connection :name) heks/db--caches nil nil #'equal) cache)
@@ -752,9 +884,35 @@ WHERE schemaname = %s AND tablename = %s ORDER BY 1"
             (if qualifier (heks/db--columns-of (or table "") cache) (heks/db--names cache))
             :exclusive 'no))))
 
+(defconst heks/db--sql-font-lock
+  '(("::\\([A-Za-z_][A-Za-z0-9_]*\\)" 1 font-lock-type-face t)
+    ("\\$[0-9]+" 0 font-lock-variable-name-face t)
+    ("->>?\\|#>>?\\|@>\\|<@" 0 font-lock-builtin-face t)
+    ("\\_<\\(?:ilike\\|returning\\|lateral\\|on conflict\\|do nothing\\|do update\\|jsonb?\\|uuid\\|timestamptz\\|bigserial\\|serial\\|pragma\\|without rowid\\|autoincrement\\)\\_>"
+     0 font-lock-keyword-face t))
+  "What PostgreSQL and SQLite write that `sql-mode' does not colour: casts,
+parameters, JSON operators and the keywords of their own.")
+
+(defconst heks/db--mongo-font-lock
+  '(("\\$[A-Za-z]+" 0 font-lock-builtin-face t)
+    ("\\_<\\(?:ObjectId\\|ISODate\\|NumberLong\\|NumberInt\\|NumberDecimal\\|UUID\\|Timestamp\\|BinData\\|MinKey\\|MaxKey\\)\\_>"
+     0 font-lock-type-face t)
+    ("\\.\\(drop\\|dropDatabase\\|dropIndex\\|deleteMany\\|deleteOne\\|remove\\)(" 1 'warning t)
+    ("\\.\\(find\\|findOne\\|aggregate\\|insertOne\\|insertMany\\|updateOne\\|updateMany\\|replaceOne\\|countDocuments\\|estimatedDocumentCount\\|distinct\\|createIndex\\|getIndexes\\|bulkWrite\\)("
+     1 font-lock-function-name-face t)
+    ("\\_<db\\_>" 0 font-lock-keyword-face t))
+  "What a mongosh script has that JavaScript's mode does not colour: the
+operators, the BSON constructors, the calls, and the ones that destroy.")
+
 (defun heks/db-setup ()
-  "Complete from the schema in this SQL buffer."
-  (add-hook 'completion-at-point-functions #'heks/db-completion-at-point nil t))
+  "Complete from the schema, and colour what PostgreSQL and SQLite add, in this SQL buffer."
+  (add-hook 'completion-at-point-functions #'heks/db-completion-at-point nil t)
+  (font-lock-add-keywords nil heks/db--sql-font-lock))
+
+(defun heks/db-mongo-setup ()
+  "Colour the mongosh script in this buffer, when its file is one."
+  (when (and buffer-file-name (string-match-p "\\.mongo\\(?:sh\\)?\\'" buffer-file-name))
+    (font-lock-add-keywords nil heks/db--mongo-font-lock)))
 
 ;;
 ;; ====== Running a statement ======
@@ -776,11 +934,12 @@ An error is shown in a buffer and CALLBACK is not called."
                (not (yes-or-no-p "This destroys data without a condition.  Run it? ")))
       (user-error "Not run"))
     (heks/db--spawn
-     (if (eq type 'mongo)
-         (heks/db-mongo-arguments connection code)
-       (heks/db-psql-arguments connection))
+     (pcase type
+       ('mongo (heks/db-mongo-arguments connection code))
+       ('sqlite (heks/db-sqlite-arguments connection))
+       (_ (heks/db-psql-arguments connection)))
      (heks/db--environment connection)
-     (and (eq type 'postgres)
+     (and (memq type '(postgres sqlite))
           (heks/db-limited code (and (not unlimited) heks/db-default-limit)))
      (lambda (result)
        (let ((output (plist-get result :output)))
@@ -804,12 +963,18 @@ An error is shown in a buffer and CALLBACK is not called."
     (heks/db--query
      connection code
      (lambda (header rows elapsed)
-       (if (and (null rows) (eq (plist-get connection :type) 'postgres)
-                (= (length header) 1) (string-match-p "\\`[A-Z][A-Z ]*[0-9 ]*\\'" (car header)))
-           (progn (message "%s  (%.0f ms)" (car header) (* 1000 elapsed))
-                  (when (string-match-p "\\`\\(?:CREATE\\|ALTER\\|DROP\\)" (car header))
-                    (heks/db-refresh-schema)))
-         (heks/db--show title header rows connection again elapsed kind)))
+       (cond
+        ;; a statement that answers nothing: sqlite3 prints no header for it
+        ((and (null rows) (null header))
+         (message "Done  (%.0f ms)" (* 1000 elapsed))
+         (when (string-match-p "\\`[ \t\n]*\\(?:create\\|alter\\|drop\\)\\b" (downcase code))
+           (heks/db-refresh-schema)))
+        ((and (null rows) (eq (plist-get connection :type) 'postgres)
+              (= (length header) 1) (string-match-p "\\`[A-Z][A-Z ]*[0-9 ]*\\'" (car header)))
+         (message "%s  (%.0f ms)" (car header) (* 1000 elapsed))
+         (when (string-match-p "\\`\\(?:CREATE\\|ALTER\\|DROP\\)" (car header))
+           (heks/db-refresh-schema)))
+        (t (heks/db--show title header rows connection again elapsed kind))))
      unlimited)))
 
 (defun heks/db-run (&optional unlimited)
@@ -846,11 +1011,13 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
       (heks/db--run-and-show (plist-get entry :connection) (plist-get entry :code)
                              (heks/db--title (plist-get entry :code))))))
 
-(defun heks/db--split-name (name)
-  "Return NAME, `table' or `schema.table', as (SCHEMA . TABLE); the schema is `public' alone."
+(defun heks/db--split-name (name &optional default-schema)
+  "Return NAME, `table' or `schema.table', as (SCHEMA . TABLE).
+
+A name alone is in DEFAULT-SCHEMA, which is `public'."
   (let ((parts (mapcar (lambda (part) (string-trim part "\"" "\""))
                        (split-string name "\\." t))))
-    (if (cdr parts) (cons (car parts) (cadr parts)) (cons "public" (car parts)))))
+    (if (cdr parts) (cons (car parts) (cadr parts)) (cons (or default-schema "public") (car parts)))))
 
 (defun heks/db--identifier-at-point ()
   "Return the table name written at point, with its schema when it has one."
@@ -874,8 +1041,9 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
   (let ((connection (heks/db--connection)))
     (if (eq (plist-get connection :type) 'mongo)
         (heks/db--show-fields connection name)
-      (let ((target (heks/db--split-name name)))
-        (heks/db--run-and-show connection (heks/db--columns-sql (car target) (cdr target))
+      (let ((target (heks/db--split-name
+                     name (if (eq (plist-get connection :type) 'sqlite) "main" "public"))))
+        (heks/db--run-and-show connection (heks/db--sql-for connection 'columns (car target) (cdr target))
                                name nil t)))))
 
 (defun heks/db-schema ()
@@ -884,7 +1052,7 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
   (let ((connection (heks/db--connection)))
     (if (eq (plist-get connection :type) 'mongo)
         (heks/db--run-and-show connection heks/db--collections-code "collections" 'collections)
-      (heks/db--run-and-show connection heks/db--tables-sql "tables" 'tables t))))
+      (heks/db--run-and-show connection (heks/db--sql-for connection 'tables) "tables" 'tables t))))
 
 (defun heks/db--target ()
   "Return the schema and name, or the collection, of the row at point."
@@ -901,7 +1069,7 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
       (heks/db-result-record)
     (let ((target (heks/db--target)) (connection heks/db-result--connection))
       (if (eq heks/db-result--kind 'tables)
-          (heks/db--run-and-show connection (heks/db--columns-sql (car target) (cdr target))
+          (heks/db--run-and-show connection (heks/db--sql-for connection 'columns (car target) (cdr target))
                                  (format "%s.%s" (car target) (cdr target)) nil t)
         (heks/db-result-sample)))))
 
@@ -922,7 +1090,7 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
   (interactive)
   (let ((target (heks/db--target)) (connection heks/db-result--connection))
     (if (eq heks/db-result--kind 'tables)
-        (heks/db--run-and-show connection (heks/db--indexes-sql (car target) (cdr target))
+        (heks/db--run-and-show connection (heks/db--sql-for connection 'indexes (car target) (cdr target))
                                (format "%s indexes" (cdr target)) nil t)
       (heks/db--run-and-show connection (format "%s.getIndexes()" (heks/db--collection (cdr target)))
                              (format "%s indexes" (cdr target)) nil t))))
@@ -957,10 +1125,10 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
   "Draw the foreign keys of the database as a Mermaid diagram."
   (interactive)
   (let ((connection (heks/db--connection)))
-    (unless (eq (plist-get connection :type) 'postgres)
-      (user-error "Relations are read from a PostgreSQL schema"))
+    (when (eq (plist-get connection :type) 'mongo)
+      (user-error "Relations are read from a SQL schema"))
     (heks/db--query
-     connection heks/db--foreign-keys-sql
+     connection (heks/db--sql-for connection 'foreign-keys)
      (lambda (_header rows _elapsed)
        (with-current-buffer (get-buffer-create "*DB relations*")
          (erase-buffer)
@@ -991,35 +1159,72 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
          ("Rows Removed by Filter: [0-9]+" 0 'warning prepend)
          ("\\(?:Index\\(?: Only\\)? Scan\\|Bitmap Heap Scan\\)" 0 'success prepend)
          ("actual time=[0-9.]+\\.\\.\\([0-9.]+\\)" 1 'bold prepend)
-         ("\\(?:Planning\\|Execution\\) Time: [0-9.]+ ms" 0 'bold prepend))))
+         ("\\(?:Planning\\|Execution\\) Time: [0-9.]+ ms" 0 'bold prepend)
+         ;; SQLite's: a SCAN reads the whole table, a SEARCH uses an index.
+         ("\\_<SCAN\\_>\\|USE TEMP B-TREE" 0 'warning prepend)
+         ("\\_<SEARCH\\_>" 0 'success prepend)
+         ("USING \\(?:COVERING \\)?\\(?:INTEGER PRIMARY KEY\\|INDEX [^ ]+\\)" 0 'bold prepend))))
 
 (defun heks/db-explain ()
-  "Show the plan of the statement at point; a SELECT is run for real timings."
+  "Show the plan of the statement at point; a PostgreSQL SELECT is run for real timings."
   (interactive)
   (let* ((code (string-trim-right (heks/db-statement-at-point) ";"))
          (connection (heks/db--connection))
+         (type (plist-get connection :type))
          (select (string-match-p "\\`\\(?:select\\|with\\)\\b" (downcase code))))
-    (unless (eq (plist-get connection :type) 'postgres)
-      (user-error "Plans are read from PostgreSQL"))
+    (when (eq type 'mongo)
+      (user-error "Add .explain() to the query, and run it"))
     (heks/db--query
-     connection (concat (if select "EXPLAIN (ANALYZE, BUFFERS) " "EXPLAIN ") code)
-     (lambda (_header rows elapsed)
+     connection
+     (cond ((eq type 'sqlite) (concat "EXPLAIN QUERY PLAN " code))
+           (select (concat "EXPLAIN (ANALYZE, BUFFERS) " code))
+           (t (concat "EXPLAIN " code)))
+     (lambda (header rows elapsed)
        (with-current-buffer (get-buffer-create "*DB plan*")
          (let ((inhibit-read-only t))
            (erase-buffer)
            (heks/db-plan-mode)
-           (insert (mapconcat #'car rows "\n") "\n")
+           ;; SQLite prints its plan as a tree of text, one line to a row.
+           (insert (mapconcat (lambda (row) (mapconcat #'identity row ","))
+                              (if (eq type 'sqlite) (cons header rows) rows) "\n")
+                   "\n")
            (goto-char (point-min))
            (font-lock-ensure))
          (pop-to-buffer (current-buffer))
          (message "Plan read in %.0f ms" (* 1000 elapsed))))
      t)))
 
+(defun heks/db-run-script (&optional unlimited)
+  "Run the region, or the whole buffer, as one script; the grid answers for its last statement.
+
+With a prefix argument UNLIMITED a lone SELECT is run without the row limit."
+  (interactive "P")
+  (let* ((connection (heks/db--connection))
+         (text (string-trim (if (use-region-p)
+                                (buffer-substring-no-properties (region-beginning) (region-end))
+                              (buffer-substring-no-properties (point-min) (point-max))))))
+    (when (string-empty-p text) (user-error "There is nothing to run here"))
+    (heks/db--remember connection text)
+    (heks/db--run-and-show connection (heks/db--script (plist-get connection :type) text)
+                           (concat "script " (heks/db--title text)) nil (and unlimited t))))
+
+(defun heks/db-sqlite-shell ()
+  "Open `sqlite3' on this buffer's SQLite database, or on a file chosen."
+  (interactive)
+  (let* ((connection (heks/db--connection))
+         (file (if (eq (plist-get connection :type) 'sqlite)
+                   (plist-get connection :file)
+                 (read-file-name "SQLite database: "))))
+    (unless (executable-find "sqlite3")
+      (user-error "Cannot find the `sqlite3' executable in `exec-path'"))
+    (heks/run-in-terminal "sqlite3" "sqlite3" (expand-file-name file))))
+
 ;;
 ;; ====== Keys ======
 ;;
 
 (add-hook 'sql-mode-hook #'heks/db-setup)
+(add-hook 'js-mode-hook #'heks/db-mongo-setup)
 
 ;; The menu is what makes the commands discoverable: one key, and every
 ;; other one is on the screen with its name.  It is defined once transient
@@ -1028,13 +1233,16 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
   (require 'transient nil t))
 (with-eval-after-load 'transient
   (transient-define-prefix heks/db-menu ()
-    "Query PostgreSQL and MongoDB from the buffer."
+    "Query PostgreSQL, SQLite and MongoDB from the buffer."
     [:description (lambda () (format "Database — %s" (heks/db--connection-label)))
      ["Query"
       ("r" "Run the statement at point" heks/db-run)
+      ("b" "Run the buffer or region as a script" heks/db-run-script)
       ("e" "Explain it" heks/db-explain)
-      ("h" "History" heks/db-history)
-      ("c" "Choose the connection" heks/db-connect)]
+      ("h" "History" heks/db-history)]
+     ["Connection"
+      ("c" "Choose one" heks/db-connect)
+      ("o" "Open a SQLite file" heks/db-open-sqlite)]
      ["Schema"
       ("s" "Tables or collections" heks/db-schema)
       ("d" "Describe the table at point" heks/db-describe)
@@ -1043,6 +1251,7 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
       ("R" "Read the schema again" heks/db-refresh-schema)]
      ["Shell"
       ("p" "psql" heks/sql-postgres)
+      ("l" "sqlite3" heks/db-sqlite-shell)
       ("m" "mongosh" heks/mongosh)]]))
 
 (defun heks/db-menu-open ()
