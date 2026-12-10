@@ -132,8 +132,17 @@ in every other topic.
 | ~b~ | ~o~ | out of the current function, stepped |
 | ~b~ | ~s~ | the Guile REPL, started with its debugger set up |
 | ~c~ | ~d~ | Docker |
-| ~d~ | ~p~ | PostgreSQL |
+| ~d~ | ~p~ | PostgreSQL, in psql |
 | ~d~ | ~m~ | the MongoDB shell |
+| ~d~ | ~d~ | the database menu |
+| ~d~ | ~h~ | run a statement of the history again |
+| ~d~ | ~r~ | run the statement at point |
+| ~d~ | ~c~ | choose the connection |
+| ~d~ | ~s~ | the schema: tables or collections |
+| ~d~ | ~e~ | explain the statement |
+| ~d~ | ~t~ | SELECT from a table |
+| ~d~ | ~R~ | read the schema again |
+| ~d~ | ~E~ | the foreign keys as a diagram |
 | ~e~ | ~a~ | allow this `.envrc' |
 | ~e~ | ~d~ | direnv, in every buffer |
 | ~f~ | ~c~ | colossal |
@@ -315,6 +324,7 @@ in every other topic.
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
 | ~C-c C-c~ | ~json-log-view-clear-filter~ | the filter on this buffer's log lines, cleared, or the request body sent | dev-kubernetes.el (a mode's own map) |
+| ~C-c C-c~ | ~heks/http-send-at-point~ | the filter on this buffer's log lines, cleared, or the request body sent | http.el (a mode's own map) |
 | ~C-c C-c~ | ~heks/openapi-body-send~ | the filter on this buffer's log lines, cleared, or the request body sent | openapi.el (a mode's own map) |
 
 ** ~C-c C-d~ diagrams: Mermaid
@@ -405,6 +415,7 @@ in every other topic.
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
 | ~C-c a b~ | ~heks/openapi-rest-block~ | the request written as a block to paste | openapi.el |
+| ~C-c a h~ | ~heks/openapi-http~ | the HTTP tool: call the project's API | openapi.el |
 | ~C-c a l~ | ~heks/openapi-check~ | the spec's problems, listed | openapi.el |
 | ~C-c a m~ | ~heks/openapi-mode~ | the spec, read as a spec | openapi.el |
 | ~C-c a r~ | ~heks/openapi-request~ | the operation, sent as a live request | openapi.el |
@@ -436,8 +447,17 @@ in every other topic.
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
+| ~C-c d E~ | ~heks/db-er-diagram~ | the foreign keys as a diagram | db.el |
+| ~C-c d R~ | ~heks/db-refresh-schema~ | read the schema again | db.el |
+| ~C-c d c~ | ~heks/db-connect~ | choose the connection | db.el |
+| ~C-c d d~ | ~heks/db-menu-open~ | the database menu | db.el |
+| ~C-c d e~ | ~heks/db-explain~ | explain the statement | db.el |
+| ~C-c d h~ | ~heks/db-history~ | run a statement of the history again | db.el |
 | ~C-c d m~ | ~heks/mongosh~ | the MongoDB shell | emacs-core.el |
 | ~C-c d p~ | ~heks/sql-postgres~ | a PostgreSQL prompt | emacs-core.el |
+| ~C-c d r~ | ~heks/db-run~ | run the statement at point | db.el |
+| ~C-c d s~ | ~heks/db-schema~ | the schema: tables or collections | db.el |
+| ~C-c d t~ | ~heks/db-table-select~ | SELECT from a table | db.el |
 
 ** ~C-c e~ environment: direnv
 

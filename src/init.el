@@ -249,6 +249,8 @@ should have loaded and did not fails the build."
                            music
                            onefetch
                            openapi
+                           http
+                           db
                            org
                            plot
                            present

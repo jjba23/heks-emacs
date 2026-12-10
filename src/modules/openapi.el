@@ -2331,6 +2331,42 @@ unreadable between two keystrokes, and what was shown stays."
                   url t t)))))
          (heks/openapi-seq (heks/openapi-get spec "servers")))))
 
+(defcustom heks/openapi-environments nil
+  "Named servers a request can be sent to, as an alist of NAME to URL.
+
+Set it in a project's `.dir-locals.el' to give that project its
+`local', `tst' and `acc'; the servers the specification lists are offered
+beside them."
+  :type '(alist :key-type string :value-type string)
+  :safe (lambda (value)
+          (and (listp value)
+               (seq-every-p (lambda (entry) (and (stringp (car-safe entry))
+                                                 (stringp (cdr-safe entry))))
+                            value)))
+  :group 'heks/openapi)
+
+(defun heks/openapi--environment-choices (spec)
+  "Return the (NAME . URL) pairs a request on SPEC can be sent to."
+  (append (copy-sequence heks/openapi-environments)
+          (mapcar (lambda (url) (cons url url)) (heks/openapi--servers spec))))
+
+(defun heks/openapi--environment-url (choice choices)
+  "Return the URL CHOICE names in CHOICES, or CHOICE itself when it is a URL."
+  (cond ((cdr (assoc choice choices)))
+        ((string-match-p "\\`https?://" choice) choice)
+        (t (user-error "`%s' is neither an environment nor a URL" choice))))
+
+(defun heks/openapi--operation-choices (spec)
+  "Return the operations of SPEC as (\"METHOD /path — summary\" . OPERATION)."
+  (mapcar (lambda (operation)
+            (let ((summary (heks/openapi-text
+                            (heks/openapi-get (plist-get operation :operation) "summary"))))
+              (cons (format "%s %s%s" (upcase (plist-get operation :method))
+                            (plist-get operation :path)
+                            (if summary (concat " — " summary) ""))
+                    operation)))
+          (heks/openapi-operations spec)))
+
 (defun heks/openapi--find-operation (spec path method)
   "Return the operation of SPEC on PATH with METHOD, or nil."
   (seq-find (lambda (operation)
@@ -2626,7 +2662,10 @@ error: the request it would make is for another path."
   "Return the response in RAW, the text a server answered with, as a plist.
 
 The plist holds :status, :reason, :headers (an alist, in the order sent)
-and :body.  Nil when RAW is not an HTTP response."
+and :body.  Nil when RAW is not an HTTP response.  Interim `1xx' answers
+(`100 Continue' before a large body) are skipped: the answer is the one after."
+  (while (string-match "\\`HTTP/[0-9.]+ +1[0-9][0-9][^\r\n]*\r?\n\\(?:.*\r?\n\\)*?\r?\n" raw)
+    (setq raw (substring raw (match-end 0))))
   (when (string-match "\\`HTTP/[0-9.]+ +\\([0-9]+\\) *\\([^\r\n]*\\)\r?\n" raw)
     (let* ((status (string-to-number (match-string 1 raw)))
            (reason (match-string 2 raw))
@@ -2641,26 +2680,81 @@ and :body.  Nil when RAW is not an HTTP response."
                                        (cons (match-string 1 line) (match-string 2 line))))
                                    (split-string head "\n" t)))))))
 
+(defcustom heks/openapi-curl-timeout 60
+  "Seconds curl waits for a whole request before giving up."
+  :type 'integer
+  :group 'heks/openapi)
+
+(defun heks/openapi--curl-quote (text)
+  "Return TEXT as a quoted value of curl's config file, on one line."
+  (concat "\""
+          (replace-regexp-in-string
+           "[\\\"\n\r\t]"
+           (lambda (match)
+             (pcase match ("\n" "\\n") ("\r" "\\r") ("\t" "\\t") (_ (concat "\\" match))))
+           text t t)
+          "\""))
+
+(defun heks/openapi--curl-config (request)
+  "Return REQUEST as the config file curl reads from its standard input.
+
+Everything that can hold a credential -- the URL, the headers, the body --
+goes through stdin rather than the command line, where `ps' would show it."
+  (concat
+   (format "url = %s\n" (heks/openapi--curl-quote (plist-get request :url)))
+   (format "request = %s\n" (heks/openapi--curl-quote (plist-get request :method)))
+   (mapconcat (lambda (header)
+                ;; A header is one line: a newline in a value is how one
+                ;; header becomes two.
+                (format "header = %s\n"
+                        (heks/openapi--curl-quote
+                         (replace-regexp-in-string
+                          "[\r\n]+" " " (format "%s: %s" (car header) (cdr header))))))
+              (plist-get request :headers) "")
+   (if (plist-get request :body)
+       (format "data-binary = %s\n" (heks/openapi--curl-quote (plist-get request :body)))
+     "")))
+
+(defun heks/openapi--curl-arguments ()
+  "Return the argument list curl is started with: no secret is among them."
+  (list "curl" "--silent" "--show-error" "--include"
+        "--max-time" (number-to-string heks/openapi-curl-timeout)
+        "--config" "-"))
+
 (defun heks/openapi--send (request callback)
-  "Send REQUEST and call CALLBACK with the response plist, or with (:error TEXT)."
-  (let ((url-request-method (plist-get request :method))
-        (url-request-extra-headers (plist-get request :headers))
-        (url-request-data (and (plist-get request :body)
-                               (encode-coding-string (plist-get request :body) 'utf-8)))
-        (started (float-time)))
-    (url-retrieve
-     (plist-get request :url)
-     (lambda (status)
-       (let ((raw (buffer-substring-no-properties (point-min) (point-max)))
-             (error-text (and (plist-get status :error)
-                              (not (eq (cadr (plist-get status :error)) 'http))
-                              (format "%s" (plist-get status :error)))))
-         (kill-buffer (current-buffer))
-         (funcall callback
-                  (append (or (and (not error-text) (heks/openapi--parse-response raw))
-                              (list :error (or error-text "no HTTP response")))
-                          (list :elapsed (- (float-time) started))))))
-     nil t)))
+  "Send REQUEST with curl and call CALLBACK with the response plist, or (:error TEXT)."
+  (let ((started (float-time))
+        (origin (current-buffer))
+        (output (generate-new-buffer " *openapi-curl*")))
+    (condition-case err
+        (let ((process (make-process
+                        :name "openapi-curl" :buffer output :noquery t
+                        :command (heks/openapi--curl-arguments)
+                        :coding 'utf-8 :connection-type 'pipe
+                        :sentinel
+                        (lambda (process _event)
+                          (unless (process-live-p process)
+                            (let ((raw (with-current-buffer output (buffer-string)))
+                                  (code (process-exit-status process)))
+                              (kill-buffer output)
+                              ;; The answer is shown from the buffer that asked, so
+                              ;; the buffer it opens is in that buffer's directory.
+                              (with-current-buffer (if (buffer-live-p origin) origin (current-buffer))
+                                (funcall callback
+                                         (append
+                                          (or (and (zerop code) (heks/openapi--parse-response raw))
+                                              (list :error (if (string-empty-p (string-trim raw))
+                                                               (format "curl exited with %d" code)
+                                                             (string-trim raw))))
+                                          (list :elapsed (- (float-time) started)))))))))))
+          (process-send-string process (heks/openapi--curl-config request))
+          (process-send-eof process))
+      (file-missing
+       (kill-buffer output)
+       (funcall callback (list :error (if (executable-find "curl")
+                                          (error-message-string err)
+                                        "curl is not installed")
+                               :elapsed 0))))))
 
 ;;;
 ;;; Asking for what the request needs
@@ -2680,6 +2774,8 @@ enumerates is completed rather than typed."
                              (heks/openapi-seq (and (hash-table-p schema)
                                                     (heks/openapi-get schema "enum")))))
             (default (or (cdr (assoc (cons in name) previous))
+                         (and heks/openapi-capture-function
+                              (funcall heks/openapi-capture-function name))
                          (heks/openapi--param-default spec parameter)))
             (prompt (format "%s (%s%s): " name in
                             (if (heks/openapi-yes-p (heks/openapi-get parameter "required"))
@@ -2880,6 +2976,12 @@ at once with nils; the rest opens an editor that holds the example."
      "** Request\n"
      (heks/openapi--org-block (heks/openapi--curl-of request) "sh"))))
 
+(defvar heks/openapi-response-hook nil
+  "Functions called with TITLE, REQUEST and RESPONSE in a fresh response buffer.")
+
+(defvar heks/openapi-capture-function nil
+  "A function of a parameter's name that returns a value captured earlier, or nil.")
+
 (defun heks/openapi--show-response (title request response again)
   "Show RESPONSE to REQUEST in a buffer called TITLE; AGAIN sends it once more."
   (let ((buffer (get-buffer-create (format "*OpenAPI response: %s*" title))))
@@ -2896,7 +2998,8 @@ at once with nils; the rest opens an editor that holds the example."
         (setq heks/openapi-response--again again
               heks/openapi-response--curl (heks/openapi--curl-of request)
               buffer-read-only t)
-        (set-buffer-modified-p nil)))
+        (set-buffer-modified-p nil)
+        (run-hook-with-args 'heks/openapi-response-hook title request response)))
     (pop-to-buffer buffer)))
 
 ;;;
@@ -3132,10 +3235,13 @@ one sent, or the answer is refused.  CALLBACK gets (TOKEN . SECONDS) or
   (interactive)
   (unless (buffer-live-p heks/openapi-preview--source)
     (user-error "The specification this shows is no longer open"))
+  (let ((spec (or (heks/openapi-parse heks/openapi-preview--source)
+                  (user-error "The specification cannot be read"))))
+    (heks/openapi--execute spec (heks/openapi-preview--operation-at-point spec))))
+
+(defun heks/openapi--execute (spec operation)
+  "Call OPERATION of SPEC from this preview buffer: ask, send, show the answer."
   (let* ((preview (current-buffer))
-         (spec (or (heks/openapi-parse heks/openapi-preview--source)
-                   (user-error "The specification cannot be read")))
-         (operation (heks/openapi-preview--operation-at-point spec))
          (key (format "%s %s" (plist-get operation :method) (plist-get operation :path)))
          (values (heks/openapi--ask-parameters
                   spec
@@ -3185,19 +3291,28 @@ one sent, or the answer is refused.  CALLBACK gets (TOKEN . SECONDS) or
         (user-error "There is no example request here")))))
 
 (defun heks/openapi-preview-server ()
-  "Choose the server the examples and the requests of this preview use.
+  "Choose the environment the examples and the requests of this preview use.
 
-What is typed is accepted too, so that a service running on this machine
-is one answer away."
+An environment is one of `heks/openapi-environments' or a server the
+document lists; what is typed is accepted too, so that a service running on
+this machine is one answer away."
   (interactive)
   (let* ((spec (or (heks/openapi-parse heks/openapi-preview--source)
                    (user-error "The specification cannot be read")))
-         (choice (completing-read
-                  "Server: "
-                  (or (heks/openapi--servers spec)
-                      (list (or (heks/openapi-server-url heks/openapi-preview--source) "")))
-                  nil nil nil nil heks/openapi-preview--server)))
-    (setq heks/openapi-preview--server (and (not (string-empty-p choice)) choice))
+         (choices (heks/openapi--environment-choices spec))
+         (choice (let ((completion-extra-properties
+                        (list :annotation-function
+                              (lambda (name)
+                                (let ((url (cdr (assoc name choices))))
+                                  (and url (not (equal url name)) (concat "  " url)))))))
+                   (completing-read
+                    "Environment or server: "
+                    (or (mapcar #'car choices)
+                        (list (or (heks/openapi-server-url heks/openapi-preview--source) "")))
+                    nil nil nil nil heks/openapi-preview--server))))
+    (setq heks/openapi-preview--server
+          (and (not (string-empty-p choice))
+               (heks/openapi--environment-url choice choices)))
     (heks/openapi-preview-refresh)))
 
 (defun heks/openapi-preview-authorize ()
@@ -3283,6 +3398,114 @@ which is what one wants for a request with a body or one worth keeping."
   (swagg-request-with-rest-block (heks/openapi-definition)))
 
 ;;
+;; ====== The HTTP tool: a project's API, on any environment ======
+;;;
+
+(require 'project)
+
+(defconst heks/openapi-project-spec-names
+  '("openapi.yml" "openapi.yaml" "openapi.json" "swagger.yml" "swagger.yaml" "swagger.json")
+  "The file names a project's specification is looked for under.")
+
+(defconst heks/openapi-project-spec-directories
+  '("" "docs" "doc" "api" "openapi" "spec" "src/main/resources" "src/main/resources/static")
+  "The directories of a project, in order, that its specification is looked for in.")
+
+(defun heks/openapi-project-spec (&optional root)
+  "Return the specification file of the project at ROOT, or nil.
+
+ROOT defaults to the current project, or `default-directory' outside one."
+  (let ((root (or root (if-let* ((project (project-current))) (project-root project)
+                         default-directory))))
+    (seq-some (lambda (directory)
+                (seq-some (lambda (name)
+                            (let ((file (expand-file-name name (expand-file-name directory root))))
+                              (and (file-regular-p file) file)))
+                          heks/openapi-project-spec-names))
+              heks/openapi-project-spec-directories)))
+
+(defun heks/openapi-project-preview ()
+  "Return the preview buffer this project's HTTP tool works in, making it when needed.
+
+It is the current buffer when that is a preview, the preview of the
+current buffer when that is a specification, and otherwise the preview of
+the specification the project holds.  The state of a session -- the
+environment, the credentials, the last values -- lives in that buffer."
+  (cond ((derived-mode-p 'heks/openapi-preview-mode) (current-buffer))
+        ((heks/openapi-spec-p)
+         (or (heks/openapi-preview--update (current-buffer))
+             (user-error "This specification cannot be read")))
+        (t (let ((file (or (heks/openapi-project-spec)
+                           (user-error "No openapi or swagger file found in this project"))))
+             (or (heks/openapi-preview--update (find-file-noselect file))
+                 (user-error "%s cannot be read" file))))))
+
+(defun heks/openapi-call ()
+  "Call an operation of this project's API: pick it, then fill in its values.
+
+The first call of a session also asks for the environment; \\[heks/openapi-environment]
+changes it later.  The answer is shown pretty-printed with the curl
+command that made the request."
+  (interactive)
+  (with-current-buffer (heks/openapi-project-preview)
+    (let* ((spec (or (heks/openapi-parse heks/openapi-preview--source)
+                     (user-error "The specification cannot be read")))
+           (choices (or (heks/openapi--operation-choices spec)
+                        (user-error "The specification describes no operations"))))
+      (unless heks/openapi-preview--server
+        (heks/openapi-preview-server))
+      (heks/openapi--execute
+       spec (cdr (assoc (completing-read "Call: " (mapcar #'car choices) nil t) choices))))))
+
+(defun heks/openapi-environment ()
+  "Choose the environment this project's requests are sent to."
+  (interactive)
+  (with-current-buffer (heks/openapi-project-preview)
+    (heks/openapi-preview-server)))
+
+(defun heks/openapi-authorize ()
+  "Give the credential of one of this project's security schemes."
+  (interactive)
+  (with-current-buffer (heks/openapi-project-preview)
+    (heks/openapi-preview-authorize)))
+
+(defun heks/openapi-view-project ()
+  "Read this project's specification as an outline."
+  (interactive)
+  (pop-to-buffer (heks/openapi-project-preview)))
+
+;; Defined once transient is there, as the Kubernetes one is: requiring it
+;; while this loads would load it ahead of Elpaca's activation.
+(defun heks/openapi--menu-title ()
+  "Return the title of the HTTP menu: which environment a request goes to."
+  (format "HTTP — %s"
+          (or (seq-some (lambda (buffer)
+                          (and (eq (buffer-local-value 'major-mode buffer) 'heks/openapi-preview-mode)
+                               (buffer-local-value 'heks/openapi-preview--server buffer)))
+                        (buffer-list))
+              "no environment chosen yet (e)")))
+(eval-when-compile
+  (require 'transient nil t))
+(with-eval-after-load 'transient
+  (transient-define-prefix heks/openapi-http-menu ()
+    "Call the HTTP API this project describes."
+    [:description heks/openapi--menu-title
+     [("c" "Call an operation" heks/openapi-call)
+      ("h" "History" heks/http-history)
+      ("f" "Saved requests" heks/http-saved)
+      ("n" "Request file" heks/http-open-file)]
+     [("e" "Environment" heks/openapi-environment)
+      ("a" "Authorize" heks/openapi-authorize)
+      ("s" "Smoke run (every GET)" heks/http-smoke)
+      ("v" "Read the specification" heks/openapi-view-project)]]))
+
+(defun heks/openapi-http ()
+  "Open the HTTP menu of this project's API."
+  (interactive)
+  (require 'transient)
+  (heks/openapi-http-menu))
+
+;;
 ;; ====== Turning it on where it belongs ======
 ;;;
 
@@ -3327,6 +3550,7 @@ and an `imenu' that lists the operations by tag."
          ("C-c a l" . heks/openapi-check)
          ("C-c a r" . heks/openapi-request)
          ("C-c a b" . heks/openapi-rest-block)
+         ("C-c a h" . heks/openapi-http)
          ;; The mode is turned on by the hooks above; the key is there for
          ;; the buffer the hooks do not reach -- a specification with an
          ;; extension nobody expects, or one being written from scratch.

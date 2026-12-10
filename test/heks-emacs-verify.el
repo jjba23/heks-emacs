@@ -394,7 +394,7 @@ configuration."
                     (lookup-key veritas-mode-map (kbd "C-c v")) nil)
 
 (dolist (key '("C-c ! n" "C-c ! N" "C-c ! b" "C-c ! a" "C-c ! m"
-               "C-c a v" "C-c a l" "C-c a r" "C-c a b"
+               "C-c a v" "C-c a l" "C-c a r" "C-c a b" "C-c a h"
                "C-c c d" "C-c d p" "C-c d m"
                "C-c e d" "C-c e a"
                "C-c h h" "C-c h f" "C-c h v" "C-c h k"

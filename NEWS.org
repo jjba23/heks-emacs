@@ -7,6 +7,20 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.53.0 (2026-12-10)
+
+*** Added
+
+- *The HTTP playground grows: history, request files, chaining, response tools and a smoke run (~http.el~).*  ~C-c a h~ offers ~h~ history -- what was sent from the project, in memory only and masked, sent again or edited and sent -- ~f~ and ~n~ requests in a ~.http~ file of the project (~###~ between requests, ~{{name}}~ values, ~@name = value~, ~# @expect~ and ~# @capture~; secrets are ~{{AUTHORIZATION}}~, read from the environment, never saved), and ~s~ a smoke run that calls every GET of the specification on the chosen environment and tabulates the passes, failures and skips.  A response takes ~j~ (a ~jq~ filter, or a plain path without ~jq~), ~p~ (copy the path of a value), ~d~ (diff against the last answer), ~a~ (expect a status), ~c~ (capture a value as ~{{name}}~ for the next request, which an operation's parameter of that name is offered), ~s~ (save the request) and ~e~ (edit and send).  The answer to a request is now shown from the buffer that sent it, so a response buffer belongs to the project it came from.  ~?~ in a response opens a menu of everything above, titled with the request, and the ~C-c a h~ menu names the environment a request will go to.
+
+- *PostgreSQL and MongoDB from the buffer: ~db.el~, ~C-c d r~.*  ~psql~ and ~mongosh~ stay (~C-c d p~, ~C-c d m~); this is the other way in.  ~C-c d r~ runs the region or the block around point and shows a grid -- sortable, numbers aligned -- with ~x~ a row as a record, ~c~ a bar or line chart (SVG, or text bars in a terminal), ~w~ CSV, ~W~ an Org table, ~E~ a CSV file.  Connections are ~heks/db-connections~ (per project in ~.dir-locals.el~), with ~:read-only~ for PostgreSQL and ~:confirm~ to ask before each run; SQL goes to ~psql~ on stdin, so nothing secret is in ~ps~.  A SELECT without a LIMIT gets one, a DELETE or UPDATE without a WHERE, a DROP and a TRUNCATE ask first, and a MongoDB ~find~ is read whole.  ~C-c d s~ browses the schema -- tables with size, columns with keys, indexes, and for MongoDB the collections and the fields a sample has -- SQL completes table and column names including through an alias, ~C-c d e~ explains a statement with the slow nodes marked, and ~C-c d E~ draws the foreign keys as a Mermaid diagram.  Not tried against a live server: this machine has no ~psql~ and no MongoDB; the ~mongosh~ round trip was run with ~--nodb~ and the rest is tested on the text the programs print.  ~C-c d d~ is a menu of all of it, titled with the connection and how careful it is; ~C-c d h~ runs a statement of the project's history again; ~/~ narrows a grid to the rows that match; ~heks/db-describe~ shows the columns of the table at point.
+
+- *An HTTP tool for a project's API: ~C-c a h~.*  From any buffer of a project it finds the specification (~openapi.yml~, ~.yaml~ or ~.json~, or ~swagger~, in the root or in ~docs~, ~api~, ~spec~ and the like) and opens a transient: ~c~ completes over the operations (~GET /pets/{id} — Find a pet~), asks for the parameters and body the specification declares and shows the answer pretty-printed with the ~curl~ command that made it, ~e~ chooses the environment, ~a~ authorizes, ~v~ reads the specification.  ~heks/openapi-environments~, set per project in ~.dir-locals.el~, names the servers (~local~, ~tst~) offered beside the ones the specification lists, and ~S~ in the outline offers them too.
+
+*** Changed
+
+- *Requests are sent with ~curl~ instead of ~url-retrieve~.*  The request is read by ~curl~ from its standard input, so a credential or a body is not in the process list; ~heks/openapi-curl-timeout~ bounds it, a missing ~curl~ is an error in the response buffer, and an interim ~100 Continue~ is skipped.
+
 ** v1.52.0 (2026-12-07)
 
 *** Changed

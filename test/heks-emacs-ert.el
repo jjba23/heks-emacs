@@ -58,7 +58,7 @@
   (load (expand-file-name (format "modules/%s.el" name) heks-ert--source) nil t))
 
 (dolist (module '("markdown" "live" "render" "import" "present" "heks-emacs" "emacs-core"
-                 "notes" "notes-graph" "notes-auto" "contacts" "bookmarks" "agenda" "dev-langs" "dev-tools" "dev-flymake" "dev-formats" "dev-kubernetes" "dev-folding" "dev-project" "dev-hover" "dev-docstring" "openapi" "sift" "duplicates" "shell" "guile" "rust" "elixir" "theme" "ui" "ai" "github-repo" "onefetch"))
+                 "notes" "notes-graph" "notes-auto" "contacts" "bookmarks" "agenda" "dev-langs" "dev-tools" "dev-flymake" "dev-formats" "dev-kubernetes" "dev-folding" "dev-project" "dev-hover" "dev-docstring" "openapi" "http" "db" "sift" "duplicates" "shell" "guile" "rust" "elixir" "theme" "ui" "ai" "github-repo" "onefetch"))
   (heks-ert--module module))
 
 ;; `htmlize' is what Org colours the code in a note with, and the
@@ -6362,6 +6362,395 @@ OBS `_service' file is the XML that names a package's sources."
     (goto-char 1)
     (heks/live--follow-line)
     (should (equal (get-text-property 4 'display) "▎"))))
+
+;;
+;; The HTTP tool: curl, environments, and a project's own specification.
+;;
+
+(ert-deftest heks/openapi/curl-reads-the-request-from-stdin-so-no-secret-is-in-argv ()
+  (let* ((request (list :method "POST" :url "https://x.test/a?k=1"
+                        :headers '(("Authorization" . "Bearer SECRET")
+                                   ("X-Q" . "say \"hi\""))
+                        :body "{\"a\":\n1}"))
+         (config (heks/openapi--curl-config request)))
+    (should (string-match-p "^url = \"https://x.test/a\\?k=1\"$" config))
+    (should (string-match-p "^request = \"POST\"$" config))
+    (should (string-match-p "^header = \"Authorization: Bearer SECRET\"$" config))
+    (should (string-match-p "^header = \"X-Q: say \\\\\"hi\\\\\"\"$" config))
+    ;; The body is one line of the config: a newline in it is written as \n.
+    (should (string-match-p "^data-binary = \"{\\\\\"a\\\\\":\\\\n1}\"$" config))
+    (should-not (string-match-p "SECRET" (string-join (heks/openapi--curl-arguments) " ")))))
+
+(ert-deftest heks/openapi/an-interim-response-is-skipped ()
+  (let ((response (heks/openapi--parse-response
+                   (concat "HTTP/1.1 100 Continue\r\n\r\n"
+                           "HTTP/1.1 201 Created\r\nX-Id: 7\r\n\r\nok"))))
+    (should (= (plist-get response :status) 201))
+    (should (equal (plist-get response :body) "ok"))))
+
+(ert-deftest heks/openapi/an-environment-is-a-name-or-a-url ()
+  (let* ((heks/openapi-environments '(("local" . "http://localhost:8080")
+                                      ("tst" . "https://tst.example.com")))
+         (spec (heks/openapi--parse-text
+                "{\"servers\":[{\"url\":\"https://api.example.com/v1\"}]}" t))
+         (choices (heks/openapi--environment-choices spec)))
+    (should (equal (mapcar #'cdr choices)
+                   '("http://localhost:8080" "https://tst.example.com"
+                     "https://api.example.com/v1")))
+    (should (equal (heks/openapi--environment-url "tst" choices)
+                   "https://tst.example.com"))
+    (should (equal (heks/openapi--environment-url "http://other:1" choices)
+                   "http://other:1"))
+    (should-error (heks/openapi--environment-url "nowhere" choices)
+                  :type 'user-error)))
+
+(ert-deftest heks/openapi/a-project-finds-its-own-specification ()
+  (let ((root (file-name-as-directory (make-temp-file "heks-ert-proj" t))))
+    (unwind-protect
+        (progn
+          (should-not (heks/openapi-project-spec root))
+          (make-directory (expand-file-name "docs" root))
+          (write-region "openapi: 3.0.0\n" nil (expand-file-name "docs/openapi.yml" root))
+          (should (equal (heks/openapi-project-spec root)
+                         (expand-file-name "docs/openapi.yml" root)))
+          (write-region "openapi: 3.0.0\n" nil (expand-file-name "openapi.yaml" root))
+          (should (equal (heks/openapi-project-spec root)
+                         (expand-file-name "openapi.yaml" root))))
+      (delete-directory root t))))
+
+(ert-deftest heks/openapi/operations-are-offered-as-method-path-and-summary ()
+  (let* ((spec (heks/openapi--parse-text
+                (concat "{\"paths\":{\"/pets\":{\"get\":{\"summary\":\"List\","
+                        "\"responses\":{}},\"post\":{\"responses\":{}}}}}")
+                t))
+         (choices (heks/openapi--operation-choices spec)))
+    (should (equal (mapcar #'car choices) '("GET /pets — List" "POST /pets")))
+    (should (equal (plist-get (cdr (car choices)) :method) "get"))))
+
+;;
+;; Databases: PostgreSQL and MongoDB, queried and read as grids and charts.
+;;
+
+(ert-deftest heks/db/csv-is-read-with-quotes-and-newlines ()
+  (should (equal (heks/db-parse-csv "a,b\n1,\"x,\"\"y\"\"\nz\"\n2,\n")
+                 '(("a" "b") ("1" "x,\"y\"\nz") ("2" ""))))
+  (should (equal (heks/db-parse-csv "") nil)))
+
+(ert-deftest heks/db/documents-become-a-grid-of-their-flattened-keys ()
+  (let ((grid (heks/db-documents-grid
+               (concat "[{\"a\":1,\"b\":{\"c\":2},\"d\":[1,2],\"t\":{\"$date\":\"x\"}},"
+                       "{\"a\":2}]"))))
+    (should (equal (car grid) '("a" "b.c" "d" "t")))
+    (should (equal (cdr grid) '(("1" "2" "[1,2]" "x") ("2" "" "" "")))))
+  (should (equal (heks/db-documents-grid "3") '(("value") ("3")))))
+
+(ert-deftest heks/db/a-select-without-a-limit-gets-one ()
+  (should (equal (heks/db-limited "select * from t;" 50)
+                 "SELECT * FROM (select * from t) AS heks_q LIMIT 50"))
+  (should (equal (heks/db-limited "with a as (select 1) select * from a" 5)
+                 "SELECT * FROM (with a as (select 1) select * from a) AS heks_q LIMIT 5"))
+  (should (equal (heks/db-limited "select 1 limit 3;" 50) "select 1 limit 3;"))
+  (should (equal (heks/db-limited "update t set a = 1" 50) "update t set a = 1")))
+
+(ert-deftest heks/db/a-statement-that-destroys-rows-is-dangerous ()
+  (dolist (sql '("DELETE FROM t" "update t set a=1" "drop table x" "TRUNCATE t"
+                 "-- hi\ndelete from t"))
+    (should (heks/db-dangerous-p sql)))
+  (dolist (sql '("select 1" "delete from t where id = 1" "update t set a=1 where b=2"))
+    (should-not (heks/db-dangerous-p sql))))
+
+(ert-deftest heks/db/the-statement-at-point-is-the-paragraph-around-it ()
+  (with-temp-buffer
+    (insert "select 1;\n\nselect 2\nfrom t;\n\nselect 3")
+    (goto-char (point-min))
+    (search-forward "from")
+    (should (equal (heks/db-statement-at-point) "select 2\nfrom t;"))
+    (let ((transient-mark-mode t))
+      (set-mark (point-min)) (goto-char 9) (activate-mark)
+      (should (equal (heks/db-statement-at-point) "select 1")))))
+
+(ert-deftest heks/db/a-chart-is-drawn-in-proportion ()
+  (let* ((text (heks/db-chart-text '("k" "n") '(("a" "10") ("b" "5") ("c" "x")) 0 1 20))
+         (lines (split-string text "\n" t)))
+    (should (= (length lines) 2))
+    (should (string-match-p (concat "^a +│ " (make-string 20 ?█) " 10$") (car lines)))
+    (should (string-match-p (concat "^b +│ " (make-string 10 ?█) " 5$") (cadr lines)))))
+
+(ert-deftest heks/db/the-schema-offers-tables-and-their-columns ()
+  (let ((cache (make-hash-table :test #'equal)))
+    (puthash "users" '("id" "email") cache)
+    (puthash "orders" '("id" "user_id") cache)
+    (should (equal (heks/db--names cache) '("email" "id" "orders" "user_id" "users")))
+    (should (equal (heks/db--columns-of "users" cache) '("id" "email")))
+    (should-not (heks/db--columns-of "nowhere" cache))
+    (should (equal (heks/db--alias-table "u" "select * from users u join orders o on o.user_id = u.id")
+                   "users"))
+    (should (equal (heks/db--alias-table "o" "select * from users u join orders AS o on 1")
+                   "orders"))
+    (should-not (heks/db--alias-table "x" "select * from users u"))))
+
+(ert-deftest heks/db/a-diagram-draws-each-foreign-key-from-parent-to-child ()
+  (should (equal (heks/db-er-mermaid '(("public.orders" "users" "orders_user_fk")))
+                 "erDiagram\n    users ||--o{ public_orders : orders_user_fk\n")))
+
+(ert-deftest heks/db/a-mongo-cursor-is-read-whole ()
+  (should (equal (heks/db--mongo-script "db.a.find({x: 1});" 10) "db.a.find({x: 1}).limit(10).toArray()"))
+  (should (equal (heks/db--mongo-script "db.a.find().limit(2)" 10) "db.a.find().limit(2).toArray()"))
+  (should (equal (heks/db--mongo-script "db.a.aggregate([])" 10) "db.a.aggregate([]).toArray()"))
+  (should (equal (heks/db--mongo-script "db.a.countDocuments()" 10) "db.a.countDocuments()"))
+  (should (equal (heks/db--mongo-script "1 + 1" 10) "1 + 1")))
+
+(ert-deftest heks/db/the-bars-of-a-svg-chart-are-in-proportion ()
+  (require 'svg)
+  (let* ((text (with-temp-buffer
+                 (svg-print (heks/db-chart-svg '(("a" "10") ("b" "5") ("c" "7")) 0 1 "bar"))
+                 (buffer-string)))
+         (heights (mapcar #'string-to-number
+                          (let ((found nil) (start 0))
+                            (while (string-match "<rect[^>]*height=\"\\([0-9.]+\\)\"" text start)
+                              (push (match-string 1 text) found)
+                              (setq start (match-end 0)))
+                            (nreverse found)))))
+    (should (= (length heights) 3))
+    (should (< (abs (- (nth 1 heights) (/ (nth 0 heights) 2))) 1))
+    (should (< (abs (- (nth 2 heights) (* 0.7 (nth 0 heights)))) 1))))
+
+(ert-deftest heks/db/a-grid-is-displayed-and-sorted-by-number ()
+  (let ((buffer (heks/db--show "t" '("name" "n") '(("a" "10") ("b" "9") ("c" "100")) nil nil)))
+    (with-current-buffer buffer
+      (tabulated-list-sort 1)
+      (should (equal (mapcar (lambda (entry) (aref (cadr entry) 0)) tabulated-list-entries)
+                     '("b" "a" "c")))
+      (should (string-match-p "3 rows" mode-name)))
+    (kill-buffer buffer)))
+
+(ert-deftest heks/db/a-process-gets-its-input-on-stdin-and-answers-asynchronously ()
+  (let ((answer nil))
+    (heks/db--spawn '("cat") nil "hello" (lambda (result) (setq answer result)))
+    (let ((deadline (+ (float-time) 5)))
+      (while (and (not answer) (< (float-time) deadline))
+        (accept-process-output nil 0.1)))
+    (should (equal (plist-get answer :output) "hello"))
+    (should (= (plist-get answer :status) 0))))
+
+(ert-deftest heks/db/no-secret-is-on-the-command-line ()
+  (let ((conn '(:type postgres :uri "postgresql://me@db.test/app" :read-only t)))
+    (should (equal (heks/db-psql-arguments conn)
+                   '("psql" "--no-psqlrc" "--csv" "--pset=pager=off"
+                     "--set=ON_ERROR_STOP=1" "--dbname=postgresql://me@db.test/app" "-f" "-")))
+    (should (member "PGOPTIONS=-c default_transaction_read_only=on"
+                    (heks/db--environment conn)))
+    (should-not (member "PGOPTIONS=-c default_transaction_read_only=on"
+                        (heks/db--environment '(:type postgres))))
+    (let ((arguments (heks/db-mongo-arguments '(:type mongo :uri "mongodb://h/x") "db.a.find()")))
+      (should (equal (seq-take arguments 4)
+                     '("mongosh" "--quiet" "--json=relaxed" "mongodb://h/x")))
+      (should (string-match-p "db\\.a\\.find()" (car (last arguments)))))))
+
+;;
+;; The HTTP playground: history, saved requests, response tools, chaining, smoke.
+;;
+
+(ert-deftest heks/http/a-request-file-is-read-into-its-requests ()
+  (let* ((text (concat "@host = https://x.test\n\n"
+                       "### list\n# @expect 2xx\nGET {{host}}/pets?a=1\nAccept: application/json\n\n"
+                       "### create\n# @capture id = .id\nPOST {{host}}/pets\n"
+                       "Content-Type: application/json\n\n{\"n\":\n1}\n"))
+         (blocks (heks/http-parse text)))
+    (should (equal (heks/http-file-variables text) '(("host" . "https://x.test"))))
+    (should (= (length blocks) 2))
+    (should (equal (plist-get (car blocks) :name) "list"))
+    (should (equal (plist-get (car blocks) :method) "GET"))
+    (should (equal (plist-get (car blocks) :url) "{{host}}/pets?a=1"))
+    (should (equal (plist-get (car blocks) :headers) '(("Accept" . "application/json"))))
+    (should (equal (plist-get (car blocks) :expect) "2xx"))
+    (should (equal (plist-get (cadr blocks) :captures) '(("id" . ".id"))))
+    (should (equal (plist-get (cadr blocks) :body) "{\"n\":\n1}"))
+    ;; what is written is what is read back
+    (should (equal (heks/http-parse (heks/http-serialize (cadr blocks))) (list (cadr blocks))))
+    ;; a bare URL is a GET, and a block with no request is not one
+    (should (equal (plist-get (car (heks/http-parse "https://a.test/x")) :method) "GET"))
+    (should-not (heks/http-parse "### nothing\n# only a comment\n"))))
+
+(ert-deftest heks/http/a-variable-is-given-a-value-or-named-in-the-error ()
+  (let ((resolver (lambda (name) (cdr (assoc name '(("a" . "1") ("b" . "{{a}}2")))))))
+    (should (equal (heks/http--substitute "x{{a}}y{{ a }}" resolver) "x1y1"))
+    (should (equal (heks/http--substitute "{{b}}" resolver) "12"))
+    (let ((err (should-error (heks/http--substitute "{{nope}}" resolver) :type 'user-error)))
+      (should (string-match-p "nope" (cadr err))))))
+
+(ert-deftest heks/http/a-path-selects-values-from-a-json-body ()
+  (let ((data (json-parse-string
+               "{\"a\":{\"b\":[{\"c\":1},{\"c\":2}]},\"k y\":3,\"n\":null}"
+               :object-type 'alist :array-type 'array)))
+    (should (equal (heks/http-path-values data ".a.b[1].c") '(2)))
+    (should (equal (heks/http-path-values data ".a.b[].c") '(1 2)))
+    (should (equal (heks/http-path-values data ".a.b[-1].c") '(2)))
+    (should (equal (heks/http-path-values data ".[\"k y\"]") '(3)))
+    (should (equal (heks/http-path-values data "n") '(:null)))
+    (should-not (heks/http-path-values data ".a.nothing"))
+    (should (equal (heks/http-path-values data ".") (list data)))
+    (should-error (heks/http-path-values data ".a |") :type 'user-error)
+    (should (equal (heks/http--leaves data)
+                   '((".a.b[0].c" . "1") (".a.b[1].c" . "2") (".[\"k y\"]" . "3") (".n" . "null"))))))
+
+(ert-deftest heks/http/a-status-is-expected-as-a-code-a-class-or-a-list ()
+  (should (heks/http-status-matches-p 200 "200"))
+  (should (heks/http-status-matches-p 204 "2xx"))
+  (should (heks/http-status-matches-p 404 "200, 404"))
+  (should-not (heks/http-status-matches-p 500 "2xx"))
+  (should-not (heks/http-status-matches-p 201 "200")))
+
+(ert-deftest heks/http/a-saved-request-keeps-no-secret-and-an-edited-one-gets-it-back ()
+  (let* ((request (list :method "GET" :url "https://x.test/p?api_key=SECRET&q=1"
+                        :shown-url "https://x.test/p?api_key=***&q=1"
+                        :headers '(("Authorization" . "Bearer SECRET") ("Accept" . "text/plain"))
+                        :secrets '("Authorization")))
+         (saved (heks/http--saved-block request "p")))
+    (should (equal (plist-get saved :url) "https://x.test/p?api_key={{API_KEY}}&q=1"))
+    (should (equal (plist-get saved :headers)
+                   '(("Authorization" . "{{AUTHORIZATION}}") ("Accept" . "text/plain"))))
+    (should-not (string-match-p "SECRET" (heks/http-serialize saved)))
+    (let* ((shown (heks/http--shown-block request "p"))
+           (edited (list :method "GET" :url (plist-get shown :url)
+                         :headers (plist-get shown :headers) :body nil))
+           (restored (heks/http--unmask edited request)))
+      (should (equal (plist-get shown :headers)
+                     '(("Authorization" . "***") ("Accept" . "text/plain"))))
+      (should (equal (plist-get restored :url) "https://x.test/p?api_key=SECRET&q=1"))
+      (should (equal (cdr (assoc "Authorization" (plist-get restored :headers)))
+                     "Bearer SECRET")))))
+
+(ert-deftest heks/http/the-history-is-per-project-newest-first-and-bounded ()
+  (let ((heks/http--history (make-hash-table :test #'equal))
+        (heks/http-history-size 2)
+        (default-directory "/tmp/heks-ert-history/"))
+    (dotimes (index 3)
+      (heks/http--record (format "r%d" index)
+                         (list :method "GET" :url (format "http://x/%d?k=SECRET" index)
+                               :shown-url (format "http://x/%d?k=***" index) :headers nil)
+                         (list :status (+ 200 index) :elapsed 0.01 :body "{}")))
+    (let ((entries (heks/http--entries)))
+      (should (equal (mapcar (lambda (entry) (plist-get entry :title)) entries) '("r2" "r1")))
+      (should-not (string-match-p "SECRET" (heks/http--history-label (car entries)))))
+    (let ((default-directory "/tmp/heks-ert-other/"))
+      (should-not (heks/http--entries)))))
+
+(ert-deftest heks/http/a-captured-value-is-offered-to-the-next-request ()
+  (let ((heks/http--captures nil) (default-directory "/tmp/heks-ert-cap/"))
+    (heks/http--capture '(("id" . ".data.id") ("missing" . ".nope"))
+                        (list :body "{\"data\":{\"id\":42}}"))
+    (should (equal (heks/http-capture-value "id") "42"))
+    (should-not (heks/http-capture-value "missing"))
+    (should (equal (heks/http--substitute "/pets/{{id}}" (heks/http--resolver nil)) "/pets/42"))
+    (let ((default-directory "/tmp/heks-ert-cap2/"))
+      (should-not (heks/http-capture-value "id")))))
+
+(ert-deftest heks/http/a-smoke-run-passes-what-the-document-documents ()
+  (should (equal (heks/http--smoke-verdict 200 '("200")) "pass"))
+  (should (equal (heks/http--smoke-verdict 201 '("200")) "fail"))
+  (should (equal (heks/http--smoke-verdict 204 nil) "pass"))
+  (should (equal (heks/http--smoke-verdict 500 nil) "fail"))
+  (should (equal (heks/http--smoke-verdict nil '("200")) "error")))
+
+(ert-deftest heks/http/a-request-in-a-file-is-sent-captured-and-remembered ()
+  (let* ((server (make-network-process
+                  :name "heks-ert-http3" :server t :host "127.0.0.1" :service t
+                  :family 'ipv4 :noquery t
+                  :filter (lambda (process _input)
+                            (process-send-string
+                             process (concat "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                                             "Content-Length: 11\r\nConnection: close\r\n\r\n{\"id\":\"a7\"}"))
+                            (delete-process process))))
+         (port (process-contact server :service))
+         (heks/http--history (make-hash-table :test #'equal))
+         (heks/http--captures nil)
+         (default-directory temporary-file-directory))
+    (unwind-protect
+        (with-temp-buffer
+          (insert (format "### one\n# @capture id = .id\n# @expect 200\nGET http://127.0.0.1:%d/x\nAuthorization: Bearer S\n"
+                          port))
+          (goto-char (point-min))
+          (heks/http-send-at-point)
+          (let ((deadline (+ (float-time) 5)))
+            (while (and (not (heks/http--entries)) (< (float-time) deadline))
+              (accept-process-output nil 0.1)))
+          (should (= (plist-get (car (heks/http--entries)) :status) 200))
+          (should (equal (heks/http-capture-value "id") "a7")))
+      (delete-process server))))
+
+(ert-deftest heks/http/a-smoke-run-tabulates-what-passed-failed-and-was-skipped ()
+  (let* ((server (make-network-process
+                  :name "heks-ert-http4" :server t :host "127.0.0.1" :service t
+                  :family 'ipv4 :noquery t
+                  :filter (lambda (process input)
+                            (process-send-string
+                             process (if (string-match-p "\\`GET /ok" input)
+                                         "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                                       "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+                            (delete-process process))))
+         (port (process-contact server :service))
+         (heks/http--history (make-hash-table :test #'equal))
+         (default-directory temporary-file-directory)
+         (spec (heks/openapi--parse-text
+                (concat "{\"paths\":{"
+                        "\"/ok\":{\"get\":{\"responses\":{\"200\":{\"description\":\"d\"}}}},"
+                        "\"/gone\":{\"get\":{\"responses\":{\"200\":{\"description\":\"d\"}}}},"
+                        "\"/pets/{id}\":{\"get\":{\"parameters\":[{\"name\":\"id\",\"in\":\"path\","
+                        "\"required\":true,\"schema\":{\"type\":\"string\"}}],"
+                        "\"responses\":{\"200\":{\"description\":\"d\"}}}}}}")
+                t)))
+    (unwind-protect
+        (with-temp-buffer
+          (heks/http--smoke-next (current-buffer) spec (format "http://127.0.0.1:%d" port)
+                                 (heks/openapi-operations spec) nil nil)
+          (let ((deadline (+ (float-time) 8)))
+            (while (and (not (get-buffer "*HTTP smoke*")) (< (float-time) deadline))
+              (accept-process-output nil 0.1)))
+          (with-current-buffer "*HTTP smoke*"
+            (let ((rows (mapcar (lambda (entry) (cadr entry)) tabulated-list-entries)))
+              (should (equal (mapcar (lambda (row) (substring-no-properties (aref row 0))) rows)
+                             '("✗" "✓" "–")))
+              (should (equal (mapcar (lambda (row) (aref row 2)) rows) '("/gone" "/ok" "/pets/{id}")))
+              (should (equal (aref (nth 0 rows) 3) "404"))
+              (should (string-match-p "id" (aref (nth 2 rows) 5)))
+              (should (string-match-p "1 ✓ 1 ✗ 1 skipped" mode-name)))))
+      (delete-process server)
+      (when (get-buffer "*HTTP smoke*") (kill-buffer "*HTTP smoke*")))))
+
+(ert-deftest heks/db/the-history-remembers-a-statement-once-per-project-newest-first ()
+  (let ((heks/db--history (make-hash-table :test #'equal))
+        (heks/db-history-size 2)
+        (default-directory temporary-file-directory)
+        (local '(:name "local" :type postgres)))
+    (heks/db--remember local "select 1")
+    (heks/db--remember local "select 2")
+    (heks/db--remember local "select 1")
+    (should (equal (mapcar (lambda (entry) (plist-get entry :code)) (heks/db--entries))
+                   '("select 1" "select 2")))
+    (heks/db--remember local "select 3")
+    (should (equal (mapcar (lambda (entry) (plist-get entry :code)) (heks/db--entries))
+                   '("select 3" "select 1")))
+    (let ((default-directory (file-name-as-directory (expand-file-name "elsewhere" temporary-file-directory))))
+      (should-not (heks/db--entries)))))
+
+(ert-deftest heks/db/a-grid-is-narrowed-by-a-regexp-over-the-whole-row ()
+  (let ((rows '(("ann" "paris") ("bob" "oslo") ("cy" "Paris")))
+        (entries '((1 ["ann" "paris"]) (2 ["bob" "oslo"]) (3 ["cy" "Paris"]))))
+    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "paris")) '(1 3)))
+    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "^bob")) '(2)))
+    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "")) '(1 2 3)))))
+
+(ert-deftest heks/db/a-table-name-is-split-into-schema-and-table ()
+  (should (equal (heks/db--split-name "users") '("public" . "users")))
+  (should (equal (heks/db--split-name "sales.orders") '("sales" . "orders")))
+  (should (equal (heks/db--split-name "\"My Schema\".\"T\"") '("My Schema" . "T"))))
+
+(ert-deftest heks/menus/the-transient-menus-are-defined ()
+  (require 'transient)
+  (dolist (menu '(heks/db-menu heks/http-response-menu heks/openapi-http-menu))
+    (should (fboundp menu)))
+  (should (string-match-p "no environment" (heks/openapi--menu-title))))
 
 (unless (getenv "HEKS_ERT_NO_RUN")
   (ert-run-tests-batch-and-exit))

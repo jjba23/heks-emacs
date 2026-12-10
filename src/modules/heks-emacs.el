@@ -165,6 +165,12 @@ between this and the tag before it.")
     (:module openapi
      :purpose "An OpenAPI specification: read, checked, and the request it describes."
      :topics ("a" "C-c" "C-k"))
+    (:module db
+     :purpose "PostgreSQL and MongoDB: statements run from the buffer, read as grids and charts, and the schema."
+     :topics ("d"))
+    (:module http
+     :purpose "The HTTP playground: history, requests in .http files, chaining, response tools and a smoke run."
+     :topics ("C-c"))
     (:module org
      :purpose "Org, and the agenda's own commands."
      :topics ("C-#" "n"))
