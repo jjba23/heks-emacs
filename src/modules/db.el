@@ -966,7 +966,10 @@ An error is shown in a buffer and CALLBACK is not called."
        (cond
         ;; a statement that answers nothing: sqlite3 prints no header for it
         ((and (null rows) (null header))
-         (message "Done  (%.0f ms)" (* 1000 elapsed))
+         (message "%s  (%.0f ms)"
+                  (if (string-match-p "\\`[ \t\n]*\\(?:select\\|with\\|pragma\\)\\b" (downcase code))
+                      "No rows" "Done")
+                  (* 1000 elapsed))
          (when (string-match-p "\\`[ \t\n]*\\(?:create\\|alter\\|drop\\)\\b" (downcase code))
            (heks/db-refresh-schema)))
         ((and (null rows) (eq (plist-get connection :type) 'postgres)
@@ -1025,13 +1028,36 @@ A name alone is in DEFAULT-SCHEMA, which is `public'."
    (save-excursion (skip-chars-backward "[:alnum:]_.\"") (point))
    (save-excursion (skip-chars-forward "[:alnum:]_.\"") (point))))
 
+(defconst heks/db--fields-code
+  "const docs = db.getCollection(NAME).aggregate([{$sample: {size: 200}}]).toArray();
+const stats = {};
+const kind = (v) => v === null ? 'null' : Array.isArray(v) ? 'array' : v instanceof Date ? 'date' : (v && v._bsontype) ? String(v._bsontype).toLowerCase() : typeof v;
+const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !v._bsontype && !(v instanceof Date);
+const walk = (o, p) => { for (const k of Object.keys(o)) { const v = o[k]; const path = p ? p + '.' + k : k;
+  if (plain(v)) { walk(v, path); } else { const s = stats[path] || (stats[path] = {n: 0, types: [], example: ''});
+    s.n++; const t = kind(v); if (s.types.indexOf(t) < 0) s.types.push(t);
+    if (s.example === '') s.example = (Array.isArray(v) || (typeof v === 'object' && v !== null && v._bsontype === undefined)) ? JSON.stringify(v).slice(0, 60) : String(v).slice(0, 60); } } };
+for (const d of docs) walk(d, '');
+Object.keys(stats).map((f) => ({field: f, present: Math.round(100 * stats[f].n / docs.length) + '%', types: stats[f].types.join('|'), example: stats[f].example}))"
+  "The mongosh script that surveys a sample of a collection: each field, in how many
+documents it is, of what types, and one value.  NAME is replaced by the collection.")
+
+(defconst heks/db--indexes-code
+  "db.getCollection(NAME).getIndexes().map(i => ({name: i.name, keys: JSON.stringify(i.key), unique: !!i.unique, sparse: !!i.sparse, ttl_seconds: i.expireAfterSeconds}))"
+  "The mongosh script that lists a collection's indexes as one tidy row each.")
+
+(defun heks/db--for-collection (code collection)
+  "Return the script CODE with NAME replaced by the collection called COLLECTION."
+  (string-replace "NAME" (json-encode collection) code))
+
 (defun heks/db--show-fields (connection collection)
-  "Show the fields a sample of COLLECTION has on CONNECTION, and how often."
+  "Show the fields a sample of COLLECTION has on CONNECTION: how often, of what type."
   (heks/db--query
-   connection (format "%s.aggregate([{$sample: {size: 200}}])" (heks/db--collection collection))
+   connection (heks/db--for-collection heks/db--fields-code collection)
    (lambda (header rows elapsed)
-     (heks/db--show (format "%s fields" collection) '("field" "present" "example")
-                    (heks/db--fields header rows) connection nil elapsed))))
+     (if (null rows)
+         (message "%s has no documents to survey" collection)
+       (heks/db--show (format "%s fields" collection) header rows connection nil elapsed)))))
 
 (defun heks/db-describe (name)
   "Show the columns of the table NAME -- the one at point -- or the fields of a collection."
@@ -1092,17 +1118,8 @@ A name alone is in DEFAULT-SCHEMA, which is `public'."
     (if (eq heks/db-result--kind 'tables)
         (heks/db--run-and-show connection (heks/db--sql-for connection 'indexes (car target) (cdr target))
                                (format "%s indexes" (cdr target)) nil t)
-      (heks/db--run-and-show connection (format "%s.getIndexes()" (heks/db--collection (cdr target)))
+      (heks/db--run-and-show connection (heks/db--for-collection heks/db--indexes-code (cdr target))
                              (format "%s indexes" (cdr target)) nil t))))
-
-(defun heks/db--fields (header rows)
-  "Return a (FIELD PRESENT EXAMPLE) row for each column of a sample of documents."
-  (cl-loop for name in header for index from 0
-           collect (let ((filled (seq-remove #'string-empty-p
-                                             (mapcar (lambda (row) (or (nth index row) "")) rows))))
-                     (list name
-                           (format "%d%%" (round (* 100.0 (/ (length filled) (float (max 1 (length rows)))))))
-                           (or (car filled) "")))))
 
 (defun heks/db-result-fields ()
   "Show the fields a sample of the collection at point has, and how often."

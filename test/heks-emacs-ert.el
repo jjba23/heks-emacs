@@ -6909,6 +6909,14 @@ OBS `_service' file is the XML that names a package's sources."
     (should (equal (funcall (heks/http--resolver nil) "AUTHORIZATION") "Bearer S"))
     (should-not (string-match-p "Bearer S" (heks/http-serialize (heks/http--saved-block request "x"))))))
 
+(ert-deftest heks/db/the-mongo-scripts-name-their-collection-and-destroy-nothing ()
+  (should (equal (heks/db--for-collection "db.getCollection(NAME).x()" "a\"b")
+                 "db.getCollection(\"a\\\"b\").x()"))
+  (dolist (code (list heks/db--fields-code heks/db--indexes-code))
+    (should-not (heks/db-dangerous-p (heks/db--for-collection code "c") 'mongo))
+    (should (string-match-p "db\\.getCollection(\"c\")" (heks/db--for-collection code "c")))
+    (should-not (let ((case-fold-search nil)) (string-match-p "NAME" (heks/db--for-collection code "c"))))))
+
 (unless (getenv "HEKS_ERT_NO_RUN")
   (ert-run-tests-batch-and-exit))
 

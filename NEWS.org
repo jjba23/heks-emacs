@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** Unreleased
+
+*** Changed
+
+- *Tried against a real SQLite file and a real MongoDB, and tidied.*  The collection listing, a 47-column sample, an aggregate, the field survey and the indexes were run against a live MongoDB, read only; a SQLite file with foreign keys, a view, a composite key, NULLs, quotes, unicode and a newline in a cell was run through the schema browser, the ER diagram, the script runner, EXPLAIN, the read-only connection, the CSV export and the chart.  What it showed: the MongoDB field survey now says of what types each field is (~objectid~, ~long~, ~string~, ~array~…), the indexes are one row each (~keys~, ~unique~, ~sparse~, ~ttl_seconds~) instead of a column per key, a SELECT that returns nothing says "No rows" rather than "Done", and a collection with no documents says so instead of opening an empty grid.
+
 ** v1.54.0 (2026-12-10)
 
 *** Added
