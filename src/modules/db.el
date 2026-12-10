@@ -174,18 +174,80 @@ the order they were first met.  What is not JSON is a column of lines."
       (save-excursion (if (re-search-backward "^[ \t]*\n" nil t) (match-end 0) (point-min)))
       (save-excursion (if (re-search-forward "^[ \t]*$" nil t) (match-beginning 0) (point-max)))))))
 
+(defun heks/db--skip-quoted (script start)
+  "Return the index after the single-quoted string that begins at START in SCRIPT.
+
+`''' is a quote inside it, and a backslash escapes in an `E'...'' string."
+  (let ((n (length script))
+        (escapes (and (> start 0) (memq (aref script (1- start)) '(?E ?e))))
+        (i (1+ start))
+        (done nil))
+    (while (and (< i n) (not done))
+      (let ((c (aref script i)))
+        (cond ((and escapes (eq c ?\\)) (setq i (+ i 2)))
+              ((and (eq c ?') (< (1+ i) n) (eq (aref script (1+ i)) ?')) (setq i (+ i 2)))
+              ((eq c ?') (setq i (1+ i) done t))
+              (t (setq i (1+ i))))))
+    (min i n)))
+
+(defun heks/db--blank-p (text)
+  "Return whether TEXT holds nothing but whitespace and comments."
+  (string-empty-p
+   (string-trim (replace-regexp-in-string "--[^\n]*\\|/\\*\\(?:.\\|\n\\)*?\\*/" "" text))))
+
+(defun heks/db--statements (script)
+  "Return the statements of the SQL SCRIPT, trimmed, without their `;'.
+
+A `;' ends a statement unless it is inside a string, a quoted identifier, a
+dollar-quoted body (`$$ ... $$', `$tag$ ... $tag$') or a comment; what is
+only a comment is not a statement."
+  (let ((n (length script)) (statements nil) (start 0) (i 0))
+    (cl-flet ((after (regexp from) (if (string-match regexp script from) (match-end 0) n)))
+      (while (< i n)
+        (let ((c (aref script i)) (next (and (< (1+ i) n) (aref script (1+ i)))))
+          (cond
+           ((and (eq c ?-) (eq next ?-)) (setq i (after "\n" i)))
+           ((and (eq c ?/) (eq next ?*)) (setq i (after "\\*/" (+ i 2))))
+           ((eq c ?\") (setq i (after "\"" (1+ i))))
+           ((eq c ?') (setq i (heks/db--skip-quoted script i)))
+           ((and (eq c ?$)
+                 (string-match "\\$[A-Za-z_][A-Za-z0-9_]*\\$\\|\\$\\$" script i)
+                 (= (match-beginning 0) i))
+            (let* ((tag (match-string 0 script))
+                   (close (string-search tag script (match-end 0))))
+              (setq i (if close (+ close (length tag)) n))))
+           ((eq c ?\;)
+            (push (substring script start i) statements)
+            (setq start (1+ i) i (1+ i)))
+           (t (setq i (1+ i)))))))
+    (push (substring script start) statements)
+    (delq nil (mapcar (lambda (statement)
+                        (and (not (heks/db--blank-p statement)) (string-trim statement)))
+                      (nreverse statements)))))
+
+(defun heks/db--strip-leading-comments (sql)
+  "Return SQL without the comments and blank lines it begins with."
+  (let ((text (string-trim-left sql)))
+    (while (string-match "\\`\\(?:--[^\n]*\\(?:\n\\|\\'\\)\\|/\\*\\(?:.\\|\n\\)*?\\*/\\)[ \t\n]*" text)
+      (setq text (substring text (match-end 0))))
+    text))
+
 (defun heks/db-limited (sql limit)
   "Return SQL, a SELECT that has no LIMIT, wrapped to return at most LIMIT rows.
 
-Anything else -- a statement that writes, one with a LIMIT, several
-statements, or a nil LIMIT -- comes back as it was."
+Anything else -- a statement that writes, one with a LIMIT or an INTO,
+several statements, or a nil LIMIT -- comes back as it was.  The query may
+begin and end with comments."
   (let* ((case-fold-search t)
-         (body (string-trim (replace-regexp-in-string ";[ \t\n]*\\'" "" (string-trim sql)))))
-    (if (and limit
-             (string-match-p "\\`\\(?:select\\|with\\)\\b" body)
-             (not (string-match-p "\\blimit\\b\\|\\bfetch[ \t\n]+first\\b" body))
-             (not (string-match-p ";" body)))
-        (format "SELECT * FROM (%s) AS heks_q LIMIT %d" body limit)
+         (statements (heks/db--statements sql))
+         (body (car statements)))
+    (if (and limit body (null (cdr statements))
+             (string-match-p "\\`\\(?:select\\|with\\|table\\|values\\)\\b"
+                             (heks/db--strip-leading-comments body))
+             (not (string-match-p "\\blimit\\b\\|\\bfetch[ \t\n]+first\\b\\|\\binto\\b" body)))
+        ;; a `--' comment on the last line would swallow the closing paren
+        (format "SELECT * FROM (%s%s) AS heks_q LIMIT %d"
+                body (if (string-match-p "--[^\n]*\\'" body) "\n" "") limit)
       sql)))
 
 (defun heks/db-dangerous-p (code &optional type)
@@ -207,16 +269,28 @@ is wrapped in (`\\o', `.output') are not statements."
                          (or (string-match-p "\\`\\(?:drop\\|truncate\\)\\b" statement)
                              (and (string-match-p "\\`\\(?:delete\\|update\\)\\b" statement)
                                   (not (string-match-p "\\bwhere\\b" statement))))))
-                     (split-string text ";" t)))
+                     (heks/db--statements text)))
          t)))
 
 (defun heks/db--sql-literal (text)
   "Return TEXT as an SQL string literal."
   (concat "'" (string-replace "'" "''" text) "'"))
 
+(defconst heks/db--reserved-words
+  '("all" "analyse" "and" "any" "array" "as" "asc" "both" "case" "cast" "check" "column"
+    "constraint" "create" "current_user" "default" "desc" "distinct" "do" "else" "end"
+    "except" "false" "fetch" "for" "foreign" "from" "grant" "group" "having" "in"
+    "initially" "intersect" "into" "leading" "limit" "localtime" "new" "not" "null"
+    "offset" "old" "on" "only" "or" "order" "placing" "primary" "references"
+    "returning" "select" "session_user" "some" "symmetric" "table" "then" "to"
+    "trailing" "true" "union" "unique" "user" "using" "variadic" "when" "where"
+    "window" "with")
+  "Words a name cannot be written as bare: PostgreSQL's reserved ones.")
+
 (defun heks/db--sql-ident (name)
   "Return NAME quoted as an SQL identifier when it needs it."
-  (if (string-match-p "\\`[a-z_][a-z0-9_]*\\'" name)
+  (if (and (let ((case-fold-search nil)) (string-match-p "\\`[a-z_][a-z0-9_]*\\'" name))
+           (not (member name heks/db--reserved-words)))
       name
     (concat "\"" (string-replace "\"" "\"\"" name) "\"")))
 
@@ -254,13 +328,27 @@ rather than a signal."
        (funcall callback (list :output (format "%s is not installed" (car argv))
                                :status 127 :elapsed 0))))))
 
+(defun heks/db--uri-password (uri)
+  "Return the password written in the URI -- `scheme://user:PASSWORD@host' -- decoded, or nil."
+  (when (and uri (string-match "\\`[a-z]+://[^:/@]*:\\([^@/]*\\)@" uri))
+    (url-unhex-string (match-string 1 uri))))
+
+(defun heks/db--uri-without-password (uri)
+  "Return URI without the password it carries, which is `scheme://user@host'."
+  (if (heks/db--uri-password uri)
+      (replace-regexp-in-string "\\`\\([a-z]+://[^:/@]*\\):[^@/]*@" "\\1@" uri)
+    uri))
+
 (defun heks/db-psql-arguments (connection)
-  "Return the command that runs SQL on CONNECTION: the SQL arrives on stdin."
+  "Return the command that runs SQL on CONNECTION: the SQL arrives on stdin.
+
+A password in the URI is left out of it: it goes to psql as `PGPASSWORD', where
+`ps' does not show it to every user of the machine (see `heks/db--environment')."
   (append (list "psql" "--no-psqlrc" "--csv" "--pset=pager=off"
                 (concat "--pset=null=" heks/db-null-text)
                 "--set=ON_ERROR_STOP=1")
           (and (plist-get connection :uri)
-               (list (concat "--dbname=" (plist-get connection :uri))))
+               (list (concat "--dbname=" (heks/db--uri-without-password (plist-get connection :uri)))))
           '("-f" "-")))
 
 (defun heks/db-sqlite-arguments (connection)
@@ -271,38 +359,41 @@ rather than a signal."
                  (or (plist-get connection :file) (plist-get connection :uri)
                      (user-error "A SQLite connection needs a :file"))))))
 
-(defun heks/db--split-last (script)
-  "Return SCRIPT as (BEFORE . LAST): its statements but the last, and the last.
-
-shortcut: this splits at the last `;' wherever it is, so a last statement
-with a `;' inside a string is cut in two; upgrade it with a tokenizer when
-that happens."
-  (let ((body (string-trim (replace-regexp-in-string ";[ \t\n;]*\\'" "" (string-trim script)))))
-    (if (string-match "\\(?:.\\|\n\\)*;" body)
-        (cons (string-trim (substring body 0 (match-end 0)))
-              (string-trim (substring body (match-end 0))))
-      (cons nil body))))
-
 (defun heks/db--script (type script)
   "Return SCRIPT, for a database of TYPE, so that only its last statement answers.
 
 The program is told to send what the statements before it print to
-`/dev/null': a grid shows one answer, and the last is the one asked for."
-  (let ((parts (heks/db--split-last script)))
-    (if (or (null (car parts)) (not (memq type '(postgres sqlite))))
+`/dev/null': a grid shows one answer, and the last is the one asked for.  A
+script of one statement, or for MongoDB, comes back as it was."
+  (let ((statements (heks/db--statements script)))
+    (if (or (null (cdr statements)) (not (memq type '(postgres sqlite))))
         script
       (pcase-let ((`(,off ,on) (if (eq type 'sqlite)
                                    '(".output /dev/null" ".output stdout")
-                                 '("\\o /dev/null" "\\o"))))
-        (format "%s\n%s\n%s\n%s;\n" off (car parts) on (cdr parts))))))
+                                 '("\\o /dev/null" "\\o")))
+                  (last (car (last statements))))
+        (concat off "\n"
+                (mapconcat (lambda (statement) (concat statement ";\n")) (butlast statements) "")
+                on "\n"
+                ;; a `--' comment at the end of the last statement would swallow its `;'
+                last (if (string-match-p "--[^\n]*\\'" last) "\n;\n" ";\n"))))))
 
 (defun heks/db--environment (connection)
-  "Return the environment CONNECTION adds to its process."
-  (and (plist-get connection :read-only)
-       (list (concat "PGOPTIONS="
-                     (string-trim
-                      (concat (or (getenv "PGOPTIONS") "")
-                              " -c default_transaction_read_only=on"))))))
+  "Return the environment CONNECTION adds to its process.
+
+PostgreSQL is not asked for Kerberos unless the user set `PGGSSENCMODE': libpq
+tries it first, a machine with a realm configured waits for a KDC that has
+nothing to do with the database, and the error that comes back is about that."
+  (let ((postgres (eq (plist-get connection :type) 'postgres)))
+    (append
+     (and postgres (not (getenv "PGGSSENCMODE")) (list "PGGSSENCMODE=disable"))
+     (and postgres (heks/db--uri-password (plist-get connection :uri))
+          (list (concat "PGPASSWORD=" (heks/db--uri-password (plist-get connection :uri)))))
+     (and postgres (plist-get connection :read-only)
+          (list (concat "PGOPTIONS="
+                        (string-trim
+                         (concat (or (getenv "PGOPTIONS") "")
+                                 " -c default_transaction_read_only=on"))))))))
 
 (defun heks/db--mongo-script (code limit)
   "Return CODE, with a cursor at its end turned into the array it holds.
@@ -722,7 +813,7 @@ A row whose value is not a number is left out."
   "SELECT n.nspname AS schema, c.relname AS name,
        CASE c.relkind WHEN 'r' THEN 'table' WHEN 'v' THEN 'view'
             WHEN 'm' THEN 'matview' WHEN 'p' THEN 'partitioned' END AS kind,
-       c.reltuples::bigint AS est_rows,
+       CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::bigint END AS est_rows,
        pg_size_pretty(pg_total_relation_size(c.oid)) AS size
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'v', 'm', 'p')
@@ -859,30 +950,37 @@ or `foreign-keys' -- on CONNECTION, for TABLE of SCHEMA."
        (ignore header)
        (let ((cache (make-hash-table :test #'equal)))
          (dolist (row rows)
-           (let ((table (if (member (nth 0 row) '("public" "main")) (nth 1 row)
-                          (format "%s.%s" (nth 0 row) (nth 1 row)))))
-             (puthash table (append (gethash table cache) (list (nth 2 row))) cache)))
+           (let ((table (if (member (nth 0 row) '("public" "main"))
+                            (heks/db--sql-ident (nth 1 row))
+                          (format "%s.%s" (heks/db--sql-ident (nth 0 row))
+                                  (heks/db--sql-ident (nth 1 row))))))
+             (puthash table (append (gethash table cache) (list (heks/db--sql-ident (nth 2 row)))) cache)))
          (setf (alist-get (plist-get connection :name) heks/db--caches nil nil #'equal) cache)
          (message "Schema read: %d tables" (hash-table-count cache)))))))
 
 (defun heks/db-completion-at-point ()
-  "Complete table and column names, and the columns after `alias.'."
+  "Complete table and column names, the columns after `alias.', and `schema.table'."
   (when-let* ((cache (heks/db--cache)))
     (let* ((end (point))
            (start (save-excursion (skip-chars-backward "[:alnum:]_") (point)))
+           (qualifier-start nil)
            (qualifier (save-excursion
                         (goto-char start)
                         (when (eq (char-before) ?.)
                           (backward-char)
                           (let ((stop (point)))
                             (skip-chars-backward "[:alnum:]_")
+                            (setq qualifier-start (point))
                             (buffer-substring-no-properties (point) stop)))))
            (table (and qualifier
                        (or (and (gethash qualifier cache) qualifier)
                            (heks/db--alias-table qualifier (heks/db-statement-at-point))))))
-      (list start end
-            (if qualifier (heks/db--columns-of (or table "") cache) (heks/db--names cache))
-            :exclusive 'no))))
+      (cond
+       (table (list start end (heks/db--columns-of table cache) :exclusive 'no))
+       ;; `sales.o': `sales' is no table and no alias, so it is a schema, and the
+       ;; names to offer are the whole `sales.orders'.
+       (qualifier (list qualifier-start end (heks/db--names cache) :exclusive 'no))
+       (t (list start end (heks/db--names cache) :exclusive 'no))))))
 
 (defconst heks/db--sql-font-lock
   '(("::\\([A-Za-z_][A-Za-z0-9_]*\\)" 1 font-lock-type-face t)
@@ -919,43 +1017,118 @@ operators, the BSON constructors, the calls, and the ones that destroy.")
 ;;
 
 (defun heks/db--title (code)
-  "Return CODE squeezed into a line a buffer can be named by."
-  (truncate-string-to-width (replace-regexp-in-string "[ \t\n]+" " " (string-trim code)) 40 nil nil "…"))
+  "Return a line to call CODE by: the comment it begins with, else its own text.
+
+`-- the one I want' above a statement names its grid and its history entry."
+  (let* ((text (string-trim code))
+         (named (and (string-match "\\`\\(?:--[ \t]*\\([^\n]*\\)\\|/\\*[ \t]*\\([^*]*?\\)[ \t]*\\*/\\)" text)
+                     (string-trim (or (match-string 1 text) (match-string 2 text) "")))))
+    (truncate-string-to-width
+     (if (and named (not (string-empty-p named)))
+         named
+       (replace-regexp-in-string "[ \t\n]+" " " (heks/db--strip-leading-comments text)))
+     40 nil nil "…")))
+
+(defun heks/db--clean-error (output)
+  "Return the error text OUTPUT without the `psql:<stdin>:N:' that prefixes each line."
+  (string-trim (replace-regexp-in-string "^psql:[^\n]*?:[0-9]+: " "" output)))
+
+(defun heks/db--json-field (text field)
+  "Return the string the first `\"FIELD\": \"...\"' in TEXT holds, or nil."
+  (when (string-match (format "\"%s\": *\"\\(\\(?:[^\"\\\\]\\|\\\\.\\)*\\)\"" field) text)
+    (ignore-errors (json-parse-string (concat "\"" (match-string 1 text) "\"")))))
+
+(defun heks/db--mongo-error (text)
+  "Return the one line a mongosh error in TEXT says, or nil when TEXT is not one.
+
+With `--json' mongosh prints an error as a large JSON object -- the cluster
+time, the signature, the stack -- and what went wrong is `errmsg', or `message'."
+  (and (string-prefix-p "{" text)
+       (or (heks/db--json-field text "errmsg")
+           (let ((message (heks/db--json-field text "message"))
+                 (name (heks/db--json-field text "name")))
+             (and message (if name (format "%s: %s" name message) message))))))
+
+(defun heks/db--error-summary (output)
+  "Return the line of OUTPUT that says what went wrong.
+
+For PostgreSQL that is its ERROR or FATAL, for mongosh its message, else the first line."
+  (let* ((clean (heks/db--clean-error output))
+         (lines (split-string clean "\n" t))
+         (case-fold-search nil))
+    (string-trim
+     (or (heks/db--mongo-error clean)
+         (seq-some (lambda (line)
+                     (and (string-match "\\(?:ERROR\\|FATAL\\):.*" line) (match-string 0 line)))
+                   lines)
+         (car lines) ""))))
+
+(defun heks/db--show-error (output)
+  "Show OUTPUT, what a program said when it failed, and its summary in the echo area."
+  (with-current-buffer (get-buffer-create "*DB error*")
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (let ((clean (heks/db--clean-error output))
+            (summary (heks/db--error-summary output)))
+        ;; the line that says it first, when the text is a page of JSON
+        (unless (string-prefix-p summary clean) (insert summary "\n\n"))
+        (insert clean "\n"))
+      (goto-char (point-min))
+      (special-mode))
+    (display-buffer (current-buffer)))
+  (message "%s" (heks/db--error-summary output)))
+
+(defun heks/db--split-tag (rows)
+  "Return ROWS without the command tag psql prints after returned rows, and that tag.
+
+`INSERT ... RETURNING *' answers its rows and then `INSERT 0 1'; the tag is
+not data."
+  (let ((last (car (last rows))))
+    (if (and last (null (cdr last))
+             (string-match-p "\\`\\(?:INSERT 0\\|UPDATE\\|DELETE\\|MERGE\\|COPY\\|SELECT\\) [0-9]+\\'"
+                             (car last)))
+        (list (butlast rows) (car last))
+      (list rows nil))))
 
 (defun heks/db--query (connection code callback &optional unlimited)
   "Run CODE on CONNECTION and call CALLBACK with HEADER, ROWS and ELAPSED.
 
-An error is shown in a buffer and CALLBACK is not called."
-  (let ((type (plist-get connection :type)))
+A SELECT is wrapped to return at most `heks/db-default-limit' rows.  When the
+wrapped statement fails it is run again as written, so that the error says what
+was typed and a statement the wrapper does not suit still runs.  An error is shown
+in a buffer and CALLBACK is not called."
+  (let* ((type (plist-get connection :type))
+         (limited (and (memq type '(postgres sqlite))
+                       (heks/db-limited code (and (not unlimited) heks/db-default-limit))))
+         (argv (pcase type
+                 ('mongo (heks/db-mongo-arguments connection code))
+                 ('sqlite (heks/db-sqlite-arguments connection))
+                 (_ (heks/db-psql-arguments connection))))
+         (environment (heks/db--environment connection)))
     (when (and (plist-get connection :confirm)
                (not (y-or-n-p (format "Run on %s? " (plist-get connection :name)))))
       (user-error "Not run"))
     (when (and (heks/db-dangerous-p code type)
                (not (yes-or-no-p "This destroys data without a condition.  Run it? ")))
       (user-error "Not run"))
-    (heks/db--spawn
-     (pcase type
-       ('mongo (heks/db-mongo-arguments connection code))
-       ('sqlite (heks/db-sqlite-arguments connection))
-       (_ (heks/db-psql-arguments connection)))
-     (heks/db--environment connection)
-     (and (memq type '(postgres sqlite))
-          (heks/db-limited code (and (not unlimited) heks/db-default-limit)))
-     (lambda (result)
-       (let ((output (plist-get result :output)))
-         (if (not (zerop (plist-get result :status)))
-             (progn
-               (with-current-buffer (get-buffer-create "*DB error*")
-                 (let ((inhibit-read-only t))
-                   (erase-buffer) (insert (string-trim output) "\n") (goto-char (point-min))
-                   (special-mode))
-                 (display-buffer (current-buffer)))
-               (message "%s" (car (split-string (string-trim output) "\n"))))
-           (let ((grid (if (eq type 'mongo)
-                           (heks/db-documents-grid output)
-                         (let ((rows (heks/db-parse-csv output)))
-                           (cons (car rows) (cdr rows))))))
-             (funcall callback (car grid) (cdr grid) (plist-get result :elapsed)))))))))
+    (cl-labels
+        ((run (input wrapped)
+           (heks/db--spawn
+            argv environment input
+            (lambda (result)
+              (let ((output (plist-get result :output)))
+                (cond
+                 ((not (zerop (plist-get result :status)))
+                  (if wrapped (run code nil) (heks/db--show-error output)))
+                 ((eq type 'mongo)
+                  (let ((grid (heks/db-documents-grid output)))
+                    (funcall callback (car grid) (cdr grid) (plist-get result :elapsed))))
+                 (t
+                  (let* ((rows (heks/db-parse-csv output))
+                         (split (heks/db--split-tag (cdr rows))))
+                    (when (cadr split) (message "%s" (cadr split)))
+                    (funcall callback (car rows) (car split) (plist-get result :elapsed))))))))))
+      (run limited (and limited (not (equal limited code)))))))
 
 (defun heks/db--run-and-show (connection code title &optional kind unlimited)
   "Run CODE on CONNECTION and show the answer as a grid called TITLE."
@@ -989,7 +1162,8 @@ With a prefix argument UNLIMITED a SELECT is run without the row limit."
         (connection (heks/db--connection)))
     (when (string-empty-p code) (user-error "There is nothing to run here"))
     (heks/db--remember connection code)
-    (heks/db--run-and-show connection code (heks/db--title code) nil (and unlimited t))))
+    (heks/db--run-and-show connection (heks/db--script (plist-get connection :type) code)
+                           (heks/db--title code) nil (and unlimited t))))
 
 (defun heks/db-history (&optional insert)
   "Run a statement of this project's history again; with INSERT, put it in the buffer."
