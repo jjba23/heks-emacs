@@ -68,6 +68,14 @@ major mode hook, so what BODY sees is what a real `.scm' buffer gets."
   (seq-filter (lambda (overlay) (overlay-get overlay 'hs))
               (overlays-in (point-min) (point-max))))
 
+(defconst heks-verify--wait-seconds 900
+  "How long the check waits for the queued packages before giving up.
+
+`elpaca-wait' polls until every queued package is finished or failed, and a
+package that is neither -- a clone sitting at a prompt, a build that never
+ends -- would hold this check, and the build it is part of, for as long as
+it lasts.  The wait is bounded instead; what did not arrive is named below.")
+
 (defun heks-verify--load-packages ()
   "Install and load what the configuration queued with Elpaca.
 
@@ -76,16 +84,32 @@ from `after-init-hook', which a batch Emacs never runs.  Without this the
 configuration is only half loaded: the `use-package' bodies of packages
 have not run yet, so the keys, hooks and commands they add are not there,
 and a check on them would report the startup process instead of the
-configuration."
+configuration.  One package that does not arrive is named rather than left
+to hold the rest: the queue is waited for, not for that package forever."
   (when (fboundp 'elpaca-wait)
-    (let ((start (float-time)))
-      (heks-verify--check "the queued packages are loaded"
-                          (condition-case err
-                              (progn (elpaca-wait) t)
-                            (error (message "  package error: %s"
-                                            (error-message-string err))
-                                   nil)))
-      (message "  (%.1fs spent loading packages)" (- (float-time) start)))))
+    (let ((start (float-time))
+          (loaded t))
+      (with-timeout (heks-verify--wait-seconds
+                     (message "  the queue did not finish in %d seconds"
+                              heks-verify--wait-seconds)
+                     (setq loaded nil))
+        (condition-case err
+            (elpaca-wait)
+          (error (message "  package error: %s" (error-message-string err))
+                 (setq loaded nil))))
+      (heks-verify--check "the queued packages are loaded" loaded)
+      (message "  (%.1fs spent loading packages)" (- (float-time) start))
+      ;; A package that Elpaca queued and that did not finish is worth its
+      ;; name: the start works without it, and the install is not complete.
+      (when (fboundp 'elpaca--queued)
+        (let ((unfinished (seq-remove (lambda (entry)
+                                        (eq (elpaca<-status (cdr entry)) 'finished))
+                                      (elpaca--queued))))
+          (heks-verify--check (format "every queued package is installed (%d queued)"
+                                      (length (elpaca--queued)))
+                              (null unfinished))
+          (dolist (entry unfinished)
+            (message "  FAIL %s is %s" (car entry) (elpaca<-status (cdr entry)))))))))
 
 (defun heks-verify--load-config ()
   "Load the installed configuration the way Emacs does at startup."
@@ -105,6 +129,16 @@ configuration."
 
 (heks-verify--section "the configuration")
 (heks-verify--load-config)
+
+;;; A package is the one part nobody here controls, and one that cannot be
+;;; installed may cost itself and nothing else: the queue is waited for
+;;; without asking git for a password it will never get, and a package that
+;;; did not arrive is named rather than left as a line in `*elpaca-log*'.
+(heks-verify--section "no package can hold the start")
+(heks-verify--check "a clone cannot sit at a password prompt"
+                    (equal (getenv "GIT_TERMINAL_PROMPT") "0"))
+(heks-verify--check "the wait is the one that names what did not arrive"
+                    (fboundp 'heks/elpaca-wait))
 
 (heks-verify--section "every module is loaded")
 (heks-verify--check "the bridge module is loaded" (featurep 'heks/heks-emacs))

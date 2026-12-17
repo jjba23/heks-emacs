@@ -94,6 +94,42 @@
     (setq elpaca-lock-file lock)
     (add-to-list 'elpaca-menu-functions #'elpaca-menu-lock-file)))
 
+;; ====== Waiting for the queue ======
+
+;; A package is the one part of this configuration nobody here controls: a
+;; recipe can name a repository that is gone, a clone can sit at a password
+;; prompt, a build can fail.  None of those may hold the start.  Git is told
+;; there is no terminal to ask, so a clone that needs a credential fails
+;; there and then instead of waiting for a password that is not coming, and
+;; the wait below keeps one package's error from ending the reading of this
+;; file and names every package that did not arrive -- a line in the message
+;; log rather than a start that looks stuck.
+(setenv "GIT_TERMINAL_PROMPT" "0")
+
+(defvar heks/elpaca-reported nil
+  "Packages already named as not installed, so a start says each one once.")
+
+(defun heks/elpaca-wait ()
+  "Wait for the queued packages, naming the ones that did not arrive.
+
+`elpaca-wait' blocks until every package in the queue is finished or failed,
+and a package that failed is a line in `*elpaca-log*' that no message shows.
+This waits the same way, keeps an error in the queue from unwinding this
+file, and gives every package that is not `finished' its name in the message
+log, so what is missing is said rather than left to look like a stuck start."
+  (condition-case-unless-debug err
+      (elpaca-wait)
+    (error (message "HEKS: the package queue stopped: %s"
+                    (error-message-string err))))
+  (when (fboundp 'elpaca--queued)
+    (dolist (entry (elpaca--queued))
+      (let ((id (car entry)))
+        (unless (or (eq (elpaca<-status (cdr entry)) 'finished)
+                    (memq id heks/elpaca-reported))
+          (push id heks/elpaca-reported)
+          (message "HEKS: %s is not installed (%s)" id
+                   (elpaca<-status (cdr entry))))))))
+
 ;; `compat' is built and loaded before `transient' is asked for: Elpaca
 ;; processes the queue in the order these forms ask, and a library a package
 ;; is compiled against has to be built before the package.  A configuration
@@ -103,7 +139,13 @@
 ;; this.  The `require' is what `vertico' and `marginalia', both
 ;; `:after (compat)', wait for: built is not loaded, and a wait for a load
 ;; that never comes is a package that never loads.
-(elpaca compat (elpaca-wait) (require 'compat))
+(elpaca compat
+  (heks/elpaca-wait)
+  ;; A `compat' that did not arrive loses the packages compiled against it,
+  ;; which is no reason to lose the rest of this file with it.
+  (condition-case-unless-debug err
+      (require 'compat)
+    (error (message "HEKS: compat is not loaded: %s" (error-message-string err)))))
 
 ;; `transient' is loaded the moment the first package that wants a menu is
 ;; read -- `justl' in `modules/dev-formats.el', `magit' in `modules/git.el',

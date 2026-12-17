@@ -183,6 +183,7 @@ configuration -- which is what a bug report asks for first.
 | Symptom                                              | What is usually happening                                                                                                                      |
 |------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------|
 | A package is missing, or a key does nothing          | The first start is still resolving. Restart once, then check ~*elpaca-log*~                                                                    |
+| A package did not install                            | ~*Messages*~ names it (~HEKS: <package> is not installed~), and the rest of the configuration is still there: one package costs itself, not the start. What went wrong is in ~*elpaca-log*~ |
 | A key does nothing, and it used to                  | ~C-c ! d~ is the doctor: every program the modules expect, the version it answers with and what its module does without it |
 | You do not know what you are running                 | ~C-c h a~ says which Emacs, palette, font, modules and version, in one buffer                                                                  |
 | Code has no colours, or Tree-sitter modes are absent | The grammars are still building in the background: ~M-x heks/treesit-install-grammars~, or read the ~*heks-emacs tree-sitter grammars*~ buffer |
