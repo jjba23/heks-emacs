@@ -756,13 +756,22 @@
 		  :source "elpaca-menu-lock-file" :id justl :type git
 		  :protocol https :inherit t :depth treeless :ref
 		  "25ce659d99cd0ca3a1696db1a08315aa4d1e7e1c"))
- (kanagawa-theme :source "elpaca-menu-lock-file" :recipe
-		 (:source "elpaca-menu-lock-file" :package
-			  "kanagawa-theme" :id kanagawa-theme :host
-			  github :repo "arouene/emacs-kanagawa-theme"
-			  :branch "main" :type git :protocol https
-			  :inherit t :depth treeless :ref
-			  "5292255526f37f7588d1668c70030fefaf8957c1"))
+ (kanagawa-themes :source "elpaca-menu-lock-file" :recipe
+		  (:package "kanagawa-themes" :fetcher github :repo
+			    "Fabiokleis/kanagawa-emacs" :files
+			    ("*.el" "*.el.in" "dir" "*.info" "*.texi"
+			     "*.texinfo" "doc/dir" "doc/*.info"
+			     "doc/*.texi" "doc/*.texinfo" "lisp/*.el"
+			     "docs/dir" "docs/*.info" "docs/*.texi"
+			     "docs/*.texinfo"
+			     (:exclude ".dir-locals.el" "test.el"
+				       "tests.el" "*-test.el"
+				       "*-tests.el" "LICENSE"
+				       "README*" "*-pkg.el"))
+			    :source "MELPA" :id kanagawa-themes :type
+			    git :protocol https :inherit t :depth
+			    treeless :ref
+			    "fe06241196bf9c77df751cfd74a984b5d8a45ba4"))
  (kaolin-themes :source "elpaca-menu-lock-file" :recipe
 		(:package "kaolin-themes" :fetcher github :repo
 			  "ogdenwebb/emacs-kaolin-themes" :old-names
@@ -852,9 +861,9 @@
 		     "2f6b8d7a6317e42c953c5119b0119ddb337e0a5f"))
  (maak.el :source "elpaca-menu-lock-file" :recipe
 	  (:source "elpaca-menu-lock-file" :package "maak.el" :id
-		   maak.el :host github :repo "jjba23/maak.el"
-		   :branch "trunk" :type git :protocol https :inherit
-		   t :depth treeless :ref
+		   maak.el :host github :repo "jjba23/maak.el" :branch
+		   "trunk" :type git :protocol https :inherit t :depth
+		   treeless :ref
 		   "9498a6ec2d6d6ee26b860da9e67bd4570a7628d0"))
  (magit :source "elpaca-menu-lock-file" :recipe
 	(:package "magit" :fetcher github :repo "magit/magit" :files

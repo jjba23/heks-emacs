@@ -16,13 +16,15 @@
 ;; short names are mapped here, once, so that every block is asked about a
 ;; name Emacs loads.
 (defconst heks/theme-aliases
-  '((catppuccin . catppuccin-mocha))
+  '((catppuccin . catppuccin-mocha)
+    (kanagawa . kanagawa-wave))
   "The short names `heks/theme' takes, and the palette each one is.
 
 Only the names that would otherwise load nothing belong here: a name that
 is a theme of its own is left alone, and so is a palette this
 configuration does not offer, which `heks/theme-load-unclaimed' gives to
-Emacs to try.")
+Emacs to try.  `kanagawa' is the wave palette: the package it comes from
+ships three and names each after the variant.")
 
 (defun heks/theme-resolve (theme)
   "Return the theme Emacs loads for THEME, which may be a short name."
@@ -192,11 +194,15 @@ Emacs to try.")
   (doom-themes-treemacs-config)
   (doom-themes-org-config))
 
-(use-package kanagawa-theme
-  :ensure (:host github :repo "arouene/emacs-kanagawa-theme" :branch "main")
-  :if (memq heks/theme '(kanagawa))
+;; The recipe named a fork of the theme that is no longer on GitHub, so the
+;; clone could not be made and the palette arrived nowhere.  Upstream renamed
+;; the package and ships the three variants under names of their own; MELPA
+;; resolves it, and the wave palette is the one `kanagawa' always was.
+(use-package kanagawa-themes
+  :ensure t
+  :if (memq heks/theme '(kanagawa-wave kanagawa-dragon kanagawa-lotus))
   :config
-  (load-theme 'kanagawa t))
+  (load-theme heks/theme t))
 
 ;; A palette the blocks above do not claim is one of two things: a theme the
 ;; person has of their own, installed elsewhere, or a name that spells no
@@ -251,7 +257,8 @@ an opinion about the colours, and this is not the place to overrule it."
     dracula doom-tokyo-night
     everforest-hard-dark everforest-hard-light
     gruvbox-dark-hard gruvbox-light-hard
-    kanagawa doom-nord rose-pine-moon rose-pine-dawn
+    kanagawa-wave kanagawa-dragon kanagawa-lotus
+    doom-nord rose-pine-moon rose-pine-dawn
     doom-one doom-one-light doom-tomorrow-night doom-molokai
     ayu-dark ayu-grey ayu-light)
   "The palettes this configuration offers, by the name Emacs loads.

@@ -39,7 +39,8 @@ harmony and uniformity across the stack.
 - ~gruvbox-dark~ / ~gruvbox-light~
 
 * Nordic & Pastel
-- ~kanagawa~
+- ~kanagawa~ /(and ~kanagawa-dragon~ and ~kanagawa-lotus~, the other two the
+  same package ships)/
 - ~nord~
 - ~rose-pine-moon~
 - ~rose-pine-dawn~

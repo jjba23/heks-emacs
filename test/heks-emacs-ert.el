@@ -5440,6 +5440,16 @@ sentence alone would leave them to remember which stroke it was."
   ;; No palette asked for is not a palette to change.
   (should-not (heks/theme-resolve nil)))
 
+(ert-deftest heks/theme/kanagawa-is-the-wave-palette ()
+  "`kanagawa' is the palette the package of that name loads.
+
+The recipe pointed at a fork that is no longer on GitHub, so the clone could
+not be made and the palette arrived nowhere.  The package that carries the
+name now ships three palettes, and `kanagawa-wave' is the one `kanagawa' was."
+  (should (eq (heks/theme-resolve 'kanagawa) 'kanagawa-wave))
+  (dolist (palette '(kanagawa-wave kanagawa-dragon kanagawa-lotus))
+    (should (memq palette heks/themes))))
+
 (ert-deftest heks/theme/a-palette-no-block-claimed-loads-when-emacs-has-it ()
   "A theme of the person's own is loaded rather than quietly ignored."
   (let ((dir (heks-ert--temp-directory))
