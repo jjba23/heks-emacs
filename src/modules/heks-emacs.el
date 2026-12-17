@@ -1,7 +1,7 @@
 ;;; heks-emacs.el --- heks-emacs configuration for Emacs -*- lexical-binding: t -*-
 
 ;; SPDX-License-Identifier: MIT
-;; Copyright © Josep Bigorra <jjbigorra@gmail.com>
+;; Copyright ?? Josep Bigorra <jjbigorra@gmail.com>
 
 ;;; Commentary:
 
@@ -13,7 +13,7 @@
   "HEKS-EMACS customization group."
   :group 'tools)
 
-(defconst heks/version "1.54.1"
+(defconst heks/version "1.54.2"
   "The version of this configuration.
 
 It is the number in the release notes' newest section and the tag on the
@@ -352,7 +352,7 @@ palette."
                  (const :tag "Right only" right-only)
                  (const :tag "Bottom only" bottom-only)))
 
-(defcustom heks/standup-people '("Joe" "Giga" "Yury" "Semih" "Soroush" "Eduard" "Andrian" "Viktoria" "René")
+(defcustom heks/standup-people '("Joe" "Giga" "Yury" "Semih" "Soroush" "Eduard" "Andrian" "Viktoria" "Ren??")
   "The people's names to be used for random standup order."
   :type '(repeat string))
 
