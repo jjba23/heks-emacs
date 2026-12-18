@@ -696,7 +696,12 @@ the directives, and a JSON body.")
     (define-key map "h" #'heks/http-history)
     (define-key map "?" #'heks/http-response-menu-open)))
 
-(eval-when-compile
+;; `transient-define-prefix' is a macro the byte-compiler needs `transient'
+;; for; the interpreter expands it when `transient' loads.  `eval-when-compile'
+;; is `progn' in interpreted code, which is how the modules are read, so
+;; requiring it there loaded Emacs' own copy ahead of Elpaca's activation
+;; ("transient loaded before Elpaca activation").
+(when (bound-and-true-p byte-compile-current-file)
   (require 'transient nil t))
 (with-eval-after-load 'transient
   (transient-define-prefix heks/http-response-menu ()

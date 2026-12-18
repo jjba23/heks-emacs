@@ -9,13 +9,13 @@
 
 ;;; Code:
 
-;; `transient' is activated in `init.el', before the modules are read, so
-;; that no package loads it ahead of Elpaca's own activation of it (the
-;; paragraph there says why).  Declaring it here as well would queue it
-;; twice, and Elpaca answers a duplicate queue with a warning that stops
-;; the load.  `compat' is activated there for the same reason and a second
-;; one: it has to be built before `transient' is, so that the order of the
-;; queue is the order the packages compile in.
+;; `transient' is queued in `init.el', ahead of the packages that want a
+;; menu, and no module requires it while the modules are read (the paragraph
+;; there says why).  Declaring it here as well would queue it twice, and
+;; Elpaca answers a duplicate queue with a warning that stops the load.
+;; `compat' is queued there too, ahead of `transient': it has to be built
+;; before `transient' is, so that the order of the queue is the order the
+;; packages compile in.
 
 (use-package f :ensure t)
 

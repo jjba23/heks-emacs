@@ -147,14 +147,14 @@ log, so what is missing is said rather than left to look like a stuck start."
       (require 'compat)
     (error (message "HEKS: compat is not loaded: %s" (error-message-string err)))))
 
-;; `transient' is loaded the moment the first package that wants a menu is
-;; read -- `justl' in `modules/dev-formats.el', `magit' in `modules/git.el',
-;; `kubed' in `modules/dev-kubernetes.el', `pandoc-mode' -- and Elpaca
-;; activates what it has queued in `after-init-hook', which is after every
-;; module has been read.  Asking for it here, and waiting for the queue before
-;; the modules are loaded, activates it first, so nothing loads it ahead of its
-;; own activation; that is the state Elpaca reports as "transient loaded before
-;; Elpaca activation", and it printed it on every start.
+;; `transient' is queued here, first, so that Elpaca activates it before the
+;; packages that want a menu -- `justl' in `modules/dev-formats.el', `magit'
+;; in `modules/git.el', `kubed' in `modules/dev-kubernetes.el', `pandoc-mode'.
+;; What must not happen is a module requiring it while the modules are read,
+;; before `after-init-hook' processes the queue: that loads Emacs' own copy,
+;; and Elpaca reports "transient loaded before Elpaca activation" on every
+;; start.  A menu's `transient-define-prefix' is hence defined in
+;; `with-eval-after-load', and only the byte-compiler requires `transient'.
 (elpaca transient (elpaca-wait))
 
 ;; ====== Configuration ======

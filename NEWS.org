@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** Unreleased
+
+*** Fixed
+
+- *The start no longer reports ~transient~ loaded ahead of Elpaca.*  ~openapi.el~, ~http.el~ and ~db.el~ guarded a compile-time ~require~ of ~transient~ with ~eval-when-compile~, which is ~progn~ in interpreted code -- how the modules are read -- so reading them loaded Emacs' own ~transient~ before Elpaca activated its build and every start warned "transient loaded before Elpaca activation"; the guard is now ~(when (bound-and-true-p byte-compile-current-file) ...)~ as in =dev-kubernetes.el=.
+
 ** v1.54.2 (2026-12-17)
 
 *** Changed

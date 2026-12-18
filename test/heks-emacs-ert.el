@@ -61,6 +61,11 @@
                  "notes" "notes-graph" "notes-auto" "contacts" "bookmarks" "agenda" "dev-langs" "dev-tools" "dev-flymake" "dev-formats" "dev-kubernetes" "dev-folding" "dev-project" "dev-hover" "dev-docstring" "openapi" "http" "db" "sift" "duplicates" "shell" "guile" "rust" "elixir" "theme" "ui" "ai" "github-repo" "onefetch"))
   (heks-ert--module module))
 
+(defconst heks-ert--transient-loaded-by-modules (featurep 'transient)
+  "Whether reading the modules pulled `transient' in.
+A module that requires it at read time loads Emacs' own copy before Elpaca
+activates its build, which Elpaca reports on every start.")
+
 ;; `htmlize' is what Org colours the code in a note with, and the
 ;; configuration installs it: where it has been installed it is looked for,
 ;; so that the test of how a note asks for colours is not always a test of
@@ -6755,6 +6760,12 @@ OBS `_service' file is the XML that names a package's sources."
   (should (equal (heks/db--split-name "users") '("public" . "users")))
   (should (equal (heks/db--split-name "sales.orders") '("sales" . "orders")))
   (should (equal (heks/db--split-name "\"My Schema\".\"T\"") '("My Schema" . "T"))))
+
+(ert-deftest heks/menus/the-modules-do-not-load-transient ()
+  "Reading a module must not load `transient', only a menu may need it.
+Requiring it at read time loads Emacs' copy ahead of Elpaca's activation,
+which Elpaca reports on every start."
+  (should-not heks-ert--transient-loaded-by-modules))
 
 (ert-deftest heks/menus/the-transient-menus-are-defined ()
   (require 'transient)

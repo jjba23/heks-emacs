@@ -433,7 +433,7 @@ Collects useful standalone utilities that do not belong to a larger subsystem, i
 * Libraries & Infrastructure
 
 ** =libs.el=
-Loads general-purpose Emacs Lisp libraries used throughout HEKS-EMACS, including =transient=, =f=, =queue=, =compat=, =aio=, =page-break-lines=, and =elmacro=.
+Loads general-purpose Emacs Lisp libraries used throughout HEKS-EMACS, including =transient=, =f=, =queue=, =compat=, =aio=, =page-break-lines=, and =elmacro=.  No module requires ~transient~ while it is read: a module that defines a menu puts ~transient-define-prefix~ under ~with-eval-after-load~, so Elpaca activates its build before anything loads Emacs' own copy.
 
 * Snippets (=.eld=)
 
