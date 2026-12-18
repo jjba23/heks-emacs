@@ -6352,6 +6352,28 @@ OBS `_service' file is the XML that names a package's sources."
           (should-not (heks/live--image-file nil)))
       (delete-directory dir t))))
 
+(ert-deftest heks/live/a-nil-image-width-is-not-given-to-create-image ()
+  "Org passes `:width nil' for an image shown at its own size.
+The imagemagick backend rejects that as an invalid specification, so a
+GIF on an Emacs built without libgif failed to preview and stopped the
+note's major mode before its hooks ran."
+  (let* ((seen nil)
+         (fn (lambda (&rest args) (setq seen args) 'called)))
+    (should (eq (heks/live--create-image-without-nil-width
+                 fn "image.gif" nil nil :width nil :max-width 780 :scale 1)
+                'called))
+    (should (equal seen '("image.gif" nil nil :max-width 780 :scale 1)))
+    (setq seen nil)
+    (heks/live--create-image-without-nil-width
+     fn "image.gif" nil nil :width 100 :max-width 780 :scale 1)
+    (should (equal seen '("image.gif" nil nil :width 100 :max-width 780 :scale 1))))
+  ;; And through the real function on a build that can draw an image.
+  (when (image-type-available-p 'png)
+    (let ((spec (create-image "image.png" nil nil :width nil :max-width 780 :scale 1)))
+      (should spec)
+      (should-not (plist-member (cdr spec) :width))
+      (should (equal (image-property spec :max-width) 780)))))
+
 (ert-deftest heks/live/a-line-is-decorated-by-what-it-says ()
   (should (equal (heks/live--decoration "#+begin_src python" t) '(0 18 "┌─ python")))
   (should (equal (heks/live--decoration "#+END_SRC" t) '(0 9 "└─")))

@@ -485,6 +485,20 @@ PNG still knows a PNG when it is named."
               ((image-type-available-p (image-type-from-file-name file))))
     (create-image file nil nil :max-width 600 :max-height 400)))
 
+(defun heks/live--create-image-without-nil-width (fn file-or-data &optional type data-p &rest props)
+  "Call FN for FILE-OR-DATA, without a nil `:width' in PROPS.
+Org previews a link at the image's own size by passing `:width nil'.  The
+imagemagick backend checks that keyword and refuses nil as an invalid
+specification, so a format this Emacs cannot draw natively -- a GIF on a
+build without libgif -- failed to preview and took the note's major mode
+down with it.  A backend that does not know `:width' ignores nil anyway."
+  (apply fn file-or-data type data-p
+         (cl-loop for (key value) on props by #'cddr
+                  unless (and (eq key :width) (null value))
+                  append (list key value))))
+
+(advice-add 'create-image :around #'heks/live--create-image-without-nil-width)
+
 (defun heks/live--decoration (line org-p &optional rule-ok)
   "Return (START END DISPLAY) for how LINE is drawn, or nil when it is plain.
 START and END are offsets into LINE.  ORG-P picks Org's lines over

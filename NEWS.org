@@ -12,6 +12,7 @@ This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic 
 *** Fixed
 
 - *The start no longer reports ~transient~ loaded ahead of Elpaca.*  ~openapi.el~, ~http.el~ and ~db.el~ guarded a compile-time ~require~ of ~transient~ with ~eval-when-compile~, which is ~progn~ in interpreted code -- how the modules are read -- so reading them loaded Emacs' own ~transient~ before Elpaca activated its build and every start warned "transient loaded before Elpaca activation"; the guard is now ~(when (bound-and-true-p byte-compile-current-file) ...)~ as in =dev-kubernetes.el=.
+- *A note with an image opens its mode.*  Org previews an image at its own size by passing ~:width nil~, which the imagemagick backend refuses as an invalid specification: a GIF on an Emacs built without libgif made opening a note fail with "Invalid image specification" and left ~org-mode-hook~, and with it ~heks/live-mode~, unrun.  =live.el= now drops a nil ~:width~ before the image is created, so the image previews through imagemagick.
 
 ** v1.54.2 (2026-12-17)
 
