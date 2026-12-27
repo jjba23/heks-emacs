@@ -2118,6 +2118,9 @@ failing test rather than a menu that disappears again."
 ;; ====== The family a face is given ======
 ;;
 
+(defvar tekengrootte-scale 1.0
+  "The variable tekengrootte owns, declared so a test can bind it.")
+
 (ert-deftest heks/ui/an-eca-face-gets-the-family-of-what-it-prints ()
   "A chat is read, and what a reader copies out of it is not."
   (let ((given nil))
@@ -2135,7 +2138,11 @@ failing test rather than a menu that disappears again."
     (should (equal (cdr (assq 'eca-chat-file-path-face given))
                    (list :font heks/font-mono)))
     (should (equal (cdr (assq 'eca-chat-shell-command-face given))
-                   (list :font heks/font-mono)))))
+                   (list :font heks/font-mono)))
+    (should (equal (cdr (assq 'eca-chat-tool-call-success-face given))
+                   (list :font heks/font-sans)))
+    (should (equal (cdr (assq 'eca-chat-dictation-face given))
+                   (list :font heks/font-sans)))))
 
 (ert-deftest heks/ui/no-eca-face-is-in-both-lists ()
   "A face in both lists would be given whichever family came last."
@@ -2143,6 +2150,24 @@ failing test rather than a menu that disappears again."
                                heks/eca-mono-faces))
   (should (cl-every #'symbolp (append heks/eca-sans-faces
                                       heks/eca-mono-faces))))
+
+(ert-deftest heks/ui/face-heights-use-the-text-scale-package ()
+  "Once tekengrootte is loaded, its own arithmetic sizes the base face."
+  (let ((heks/base-font-size 11.4)
+        (asked nil))
+    (cl-letf (((symbol-function 'tekengrootte-mk-font-size)
+               (lambda (size) (setq asked size) 120)))
+      (should (= (heks/font-height 1.0) 120))
+      (should (= asked (* 10 heks/base-font-size))))))
+
+(ert-deftest heks/ui/face-heights-follow-the-text-scale ()
+  "The base face follows `tekengrootte-scale', with or without the package."
+  (let ((heks/base-font-size 11.4)
+        (tekengrootte-scale 1.0))
+    (let ((one (heks/font-height 1.0)))
+      (should (= one (round (* 10 11.4))))
+      (let ((tekengrootte-scale 1.5))
+        (should (= (heks/font-height 1.0) (round (* 10 11.4 1.5))))))))
 
 (ert-deftest heks/ui/a-face-that-is-not-there-yet-is-skipped ()
   "ECA defines its faces when it is loaded, which is after this module runs."
@@ -2399,6 +2424,12 @@ exports."
 (defvar eca-chat-custom-model nil
   "The variable ECA owns, declared so a test can bind it without ECA.")
 
+(defvar eca-chat--selected-model nil
+  "The variable ECA owns for the model a chat chose.")
+
+(defvar eca-chat--selected-agent nil
+  "The variable ECA owns for the agent a chat chose.")
+
 (defvar eca-custom-command nil
   "The variable ECA owns, declared so a test can bind it without ECA.")
 
@@ -2448,17 +2479,85 @@ exports."
                     'started))))))
 
 (ert-deftest heks/ai/switching-points-both-tools-at-the-same-account ()
-  "Choosing a provider is one choice, not one per tool."
+  "Choosing a provider is one choice, and ECA keeps per-chat choices open."
   (let ((heks/ai-deepseek-model 'some-deepseek-model)
         (gptel-backend nil)
         (gptel-model nil)
-        (eca-chat-custom-model nil))
+        (eca-chat-custom-model nil)
+        (heks/ai--current nil))
     (cl-letf (((symbol-function 'heks/ai-gptel-backend)
                (lambda (provider) (list 'backend provider))))
       (heks/ai-use-provider 'deepseek))
     (should (equal gptel-backend '(backend deepseek)))
     (should (eq gptel-model 'some-deepseek-model))
-    (should (equal eca-chat-custom-model "deepseek/some-deepseek-model"))))
+    ;; `eca-chat-custom-model' is what makes ECA refuse `C-c x m', so the
+    ;; provider is the default rather than a value forced on every chat.
+    (should-not eca-chat-custom-model)
+    (should (eq heks/ai--current 'deepseek))
+    (with-temp-buffer
+      (should (equal (heks/ai--eca-model (lambda () "eca-default"))
+                     "deepseek/some-deepseek-model")))))
+
+(ert-deftest heks/ai/a-model-chosen-for-one-chat-is-kept ()
+  "A chat that chose a model keeps it; the provider is only the default."
+  (let ((heks/ai-deepseek-model 'some-deepseek-model)
+        (heks/ai--current 'deepseek)
+        (eca-chat-custom-model nil)
+        (orig (lambda ()
+                (if (local-variable-p 'eca-chat--selected-model)
+                    eca-chat--selected-model
+                  "eca-default"))))
+    (with-temp-buffer
+      (should (equal (heks/ai--eca-model orig)
+                     "deepseek/some-deepseek-model"))
+      (setq-local eca-chat--selected-model "other/model")
+      (should (equal (heks/ai--eca-model orig) "other/model")))))
+
+(ert-deftest heks/ai/an-agent-can-be-the-default-of-every-chat ()
+  "`heks/ai-eca-agent' is the default; a chat that chose one keeps it."
+  (let ((orig (lambda ()
+                (if (local-variable-p 'eca-chat--selected-agent)
+                    eca-chat--selected-agent
+                  "server-default"))))
+    (with-temp-buffer
+      (let ((heks/ai-eca-agent "plan"))
+        (should (equal (heks/ai--eca-agent orig) "plan")))
+      (let ((heks/ai-eca-agent nil))
+        (should (equal (heks/ai--eca-agent orig) "server-default")))
+      (setq-local eca-chat--selected-agent "code")
+      (let ((heks/ai-eca-agent "plan"))
+        (should (equal (heks/ai--eca-agent orig) "code"))))))
+
+(ert-deftest heks/ai/a-chat-that-finishes-elsewhere-says-so ()
+  "A finished turn the reader is not looking at reaches the echo area."
+  (let ((said nil)
+        (other (generate-new-buffer "heks-other-buffer")))
+    (unwind-protect
+        (with-temp-buffer
+          (cl-letf (((symbol-function 'eca-chat-title) (lambda () "Fix the bug"))
+                    ((symbol-function 'selected-window) (lambda () 'window))
+                    ((symbol-function 'window-buffer)
+                     (lambda (&optional _window) other))
+                    ((symbol-function 'message)
+                     (lambda (format &rest args)
+                       (setq said (apply #'format format args)))))
+            (heks/ai-eca-chat-finished))
+          (should (string-match-p "ECA finished" said))
+          (should (string-match-p "Fix the bug" said)))
+      (kill-buffer other))))
+
+(ert-deftest heks/ai/a-chat-that-is-on-screen-is-silent ()
+  "The answer is already on the screen, so nothing is said."
+  (let ((said nil))
+    (with-temp-buffer
+      (cl-letf (((symbol-function 'selected-window) (lambda () 'window))
+                ((symbol-function 'window-buffer)
+                 (lambda (&optional _window) (current-buffer)))
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (setq said (apply #'format format args)))))
+        (heks/ai-eca-chat-finished))
+      (should-not said))))
 
 ;;
 ;; ====== Preparing ECA before it is asked for ======
@@ -5294,7 +5393,9 @@ sentence alone would leave them to remember which stroke it was."
           (should (string-match-p (regexp-quote heks/version) (buffer-string)))
           (should (string-match-p (regexp-quote emacs-version) (buffer-string)))
           (should (string-match-p "theme" (buffer-string)))
-          (should (string-match-p "module" (buffer-string))))
+          (should (string-match-p "module" (buffer-string)))
+          (should (string-match-p "text scale" (buffer-string)))
+          (should (string-match-p "AI model" (buffer-string))))
       (kill-buffer buffer))))
 
 (ert-deftest heks/tour/it-walks-the-first-five-keys ()

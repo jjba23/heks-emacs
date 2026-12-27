@@ -21,6 +21,12 @@
 ;; and `heks/ai-provider' or `HEKS_AI_PROVIDER' names one outright
 ;; on a machine whose environment cannot say so.
 ;;
+;; The provider is ECA's default model and not a value forced onto every
+;; chat: `heks/ai--eca-model' answers with it unless a chat chose one
+;; with `C-c x m', which ECA refuses while `eca-chat-custom-model' is
+;; set.  `heks/ai-eca-agent' is the default agent in the same way,
+;; while `C-c x g' chooses one for a chat.
+;;
 ;; ECA's server is started in the background, once, for the project the
 ;; reader is in -- quietly, without a window and without a message -- so
 ;; that the first chat opens at once rather than seconds after the key.
@@ -78,6 +84,16 @@ it at startup would ask for a passphrase before the reader asked for
 anything.  `nil', or a file that is not there, means there is no key
 file."
   :type '(choice (const :tag "No key file" nil) file)
+  :group 'heks)
+
+(defcustom heks/ai-eca-agent nil
+  "The ECA agent a chat starts with, or nil for the server's own default.
+
+A name the ECA server offers -- the same names `C-c x g' completes
+over.  Naming one here replaces the server's default for chats that
+have not chosen an agent themselves; choosing one in a chat with
+`C-c x g' still wins for that chat, and `C-c x G' cycles them."
+  :type '(choice (const :tag "The server's default" nil) string)
   :group 'heks)
 
 ;;;
@@ -207,6 +223,51 @@ which is not how this configuration names the account: `copilot' is
             (_ (user-error "Unknown AI provider: %S" provider)))
           (heks/ai-model provider)))
 
+(defun heks/ai--eca-model (orig)
+  "Answer which model a chat uses, with this configuration's provider as default.
+
+ORIG is ECA's own answer.  A model chosen in the chat with `C-c x m'
+-- a buffer-local selection -- wins, and so does a
+`eca-chat-custom-model' set by hand.  Without either, the model of the
+provider this configuration selected is the answer.
+
+`heks/ai-use-provider' deliberately does not set `eca-chat-custom-model'
+itself: ECA refuses `eca-chat-select-model' while that variable is set,
+so forcing the provider that way would close the per-chat choice this
+has to keep open."
+  (if (or (bound-and-true-p eca-chat-custom-model)
+          (local-variable-p 'eca-chat--selected-model))
+      (funcall orig)
+    (or (ignore-errors
+          (heks/ai-eca-model (or heks/ai--current (heks/ai-provider))))
+        (funcall orig))))
+
+(defun heks/ai--eca-agent (orig)
+  "Answer which agent a chat uses, with `heks/ai-eca-agent' as default.
+
+ORIG is ECA's own answer.  A chat that chose an agent with `C-c x g'
+keeps that choice; every other chat starts on `heks/ai-eca-agent' when
+it is set, and on ECA's own default when it is not."
+  (if (and heks/ai-eca-agent
+           (not (local-variable-p 'eca-chat--selected-agent)))
+      heks/ai-eca-agent
+    (funcall orig)))
+
+(defun heks/ai-eca-chat-finished ()
+  "Say when a chat finished while the reader was looking elsewhere.
+
+`eca-chat-finished-hook' runs with the chat buffer current.  A chat
+that is not the buffer of the selected window is one whose answer
+would otherwise be found only by going back to it, so the echo area
+says so; a chat on screen says nothing, because the answer is there."
+  (unless (eq (current-buffer) (window-buffer (selected-window)))
+    (let ((title (and (fboundp 'eca-chat-title)
+                      (ignore-errors (eca-chat-title)))))
+      (message "ECA finished: %s"
+               (if (and (stringp title) (not (string-empty-p title)))
+                   title
+                 (buffer-name (current-buffer)))))))
+
 ;;;
 ;;; Pointing the tools at one of them
 ;;;
@@ -253,9 +314,9 @@ Called interactively it asks which account to use, offering the one in
 use as the answer, so moving to the other one is a key rather than an
 edit and a restart.
 
-A chat that ECA has already opened keeps the model it was started with,
-because ECA chooses a model per chat: `C-c x m' changes that one, and the
-next chat starts on the one chosen here."
+ECA uses the model of the provider in use for a chat that has not chosen
+one itself (`heks/ai--eca-model'), so `C-c x m' still picks a model for
+one chat without the provider choice being written over every chat."
   (interactive
    (let* ((current (heks/ai-provider))
           (chosen (completing-read
@@ -267,7 +328,6 @@ next chat starts on the one chosen here."
          (model (heks/ai-model provider)))
     (setq gptel-backend (heks/ai-gptel-backend provider)
           gptel-model model
-          eca-chat-custom-model (heks/ai-eca-model provider)
           heks/ai--current provider)
     (message "AI: %s (%s)" provider model)))
 
@@ -356,15 +416,36 @@ value and changes nothing."
 (condition-case-unless-debug err
     (use-package eca
       :ensure t
-      :bind (("C-c x t" . eca-chat-toggle-window)
+      :bind (("C-c x o" . eca)
+             ("C-c x t" . eca-chat-toggle-window)
              ("C-c x n" . eca-chat-new)
              ("C-c x s" . eca-chat-select)
              ("C-c x a" . eca-chat-add-context-to-user-prompt)
+             ("C-c x S" . eca-chat-add-context-to-system-prompt)
+             ("C-c x d" . eca-chat-drop-context-from-system-prompt)
              ("C-c x k" . eca-chat-stop-prompt)
              ("C-c x m" . eca-chat-select-model)
+             ("C-c x g" . eca-chat-select-agent)
+             ("C-c x G" . eca-chat-cycle-agent)
+             ("C-c x c" . eca-chat-compose)
+             ("C-c x i" . eca-chat-inline-prompt)
+             ("C-c x w" . eca-rewrite)
+             ("C-c x r" . eca-restart)
+             ("C-c x K" . eca-stop)
              ("C-c x p" . heks/ai-use-provider)
              ("C-c x P" . heks/ai-project-provider))
       :config
+      (setq eca-chat-auto-revert-changed-files t
+            ;; Keep what a chat attaches -- images, saved prompts -- inside
+            ;; the project it belongs to rather than in this checkout.
+            eca-chat-save-chat-initial-path 'workspace-root
+            eca-chat-restore-on-restart 'all
+            eca-chat-diff-tool 'smerge
+            ;; A tool call is approved one at a time: trust is a decision
+            ;; the reader makes for a chat, never one this file makes for
+            ;; them.
+            eca-chat-trust-enable nil)
+      (add-hook 'eca-chat-finished-hook #'heks/ai-eca-chat-finished)
       (heks/ai-use-provider))
   (error (message "ECA is not installed: %s" (error-message-string err))))
 
@@ -497,6 +578,11 @@ neither is judged from here."
   (advice-add 'eca-info :around #'heks/ai--eca-say-nothing)
   (advice-add 'eca-process-start :around #'heks/ai--eca-start-with-the-server)
   (advice-add 'eca-chat-open :around #'heks/ai--eca-open-without-window)
+  ;; The provider this configuration chose is the default model and the
+  ;; configured agent the default one, while a chat that chose either
+  ;; itself keeps it (`C-c x m', `C-c x g').
+  (advice-add 'eca-chat--model :around #'heks/ai--eca-model)
+  (advice-add 'eca-chat--agent :around #'heks/ai--eca-agent)
   ;; A chat that is asked for is the reader's, even when it lands in the
   ;; middle of the start nobody asked for: the same `eca-chat-open' opens
   ;; both, so the asking is what has to end the quietness.

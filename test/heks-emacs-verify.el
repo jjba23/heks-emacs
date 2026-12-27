@@ -1092,6 +1092,45 @@ the first of the two either way."
                         1))
 (heks-verify--check "a larger multiple is a larger size"
                     (> (heks/font-height 1.5) (heks/font-height 1.0)))
+(heks-verify--check "the text scale is tekengrootte's arithmetic"
+                    (fboundp 'tekengrootte-mk-font-size))
+(heks-verify--check "a new text scale re-applies the faces"
+                    (and (memq 'heks/refresh-faces
+                               tekengrootte-set-scale-hook)
+                         t))
+(heks-verify--check "the text scale starts at the regular size"
+                    (= tekengrootte-scale
+                       (alist-get 'regular tekengrootte-sizes)))
+(heks-verify--check "the base face follows the text scale"
+                    (let ((tekengrootte-scale 1.0))
+                      (let ((one (heks/font-height 1.0)))
+                        (let ((tekengrootte-scale 1.5))
+                          (> (heks/font-height 1.0) one)))))
+
+(heks-verify--section "the AI assistant")
+;; ECA is deferred until a chat asks for it, so the check loads the
+;; package itself: what is under test is the configuration its
+;; `use-package' puts on it, not the start.
+(when (require 'eca nil t)
+  (heks-verify--check "the provider's model is ECA's default"
+                      (let ((heks/ai--current 'deepseek))
+                        (with-temp-buffer
+                          (equal (eca-chat--model)
+                                 (heks/ai-eca-model 'deepseek)))))
+  (heks-verify--check "a configured agent is ECA's default"
+                      (let ((heks/ai-eca-agent "plan"))
+                        (with-temp-buffer
+                          (equal (eca-chat--agent) "plan"))))
+  (heks-verify--check "a per-chat model is not forced over"
+                      (null eca-chat-custom-model))
+  (heks-verify--check "a tool call is approved, not trusted by default"
+                      (not eca-chat-trust-enable))
+  (heks-verify--check "a file ECA edits is reverted in its buffer"
+                      eca-chat-auto-revert-changed-files)
+  (heks-verify--check "the finished-chat notice is hooked"
+                      (and (memq 'heks/ai-eca-chat-finished
+                                 eca-chat-finished-hook)
+                           t)))
 (let ((color (heks/window-divider-color)))
   (heks-verify--check "the separators between windows have a color"
                       (and (stringp color) (string-prefix-p "#" color)))

@@ -255,17 +255,19 @@ the notes at an empty string would do."
 (defun heks/about ()
   "Show what this Emacs is running, in one buffer.
 
-Which Emacs, which modules are loaded, which palette and font, which AI
-provider a session uses and which version of this configuration it is:
-the question a bug report starts with, answered from the running Emacs
-rather than from this file's prose.  It is the one place the answers are
-read together, so nothing here is a setting a second time; a value that
-was never given -- no theme, no provider, no notes directory -- says so
-rather than being left out."
+Which Emacs, which modules are loaded, which palette and font and text
+scale, which AI provider and model a session uses and which version of
+this configuration it is: the question a bug report starts with,
+answered from the running Emacs rather than from this file's prose.  It
+is the one place the answers are read together, so nothing here is a
+setting a second time; a value that was never given -- no theme, no
+provider, no notes directory -- says so rather than being left out."
   (interactive)
   (let* ((buffer (get-buffer-create "*heks about*"))
          (theme (or (car custom-enabled-themes) heks/theme))
          (provider (ignore-errors (heks/ai-provider)))
+         (model (ignore-errors (heks/ai-model provider)))
+         (scale (if (boundp 'tekengrootte-scale) tekengrootte-scale 1.0))
          (modules (if (boundp 'heks/modules) (length heks/modules) 0))
          (notes (ignore-errors (heks/notes-directory)))
          (rows (list (cons "The configuration" heks/version)
@@ -273,8 +275,10 @@ rather than being left out."
                      (cons "Built for" system-configuration)
                      (cons "The palette (a theme)" (or theme "the default"))
                      (cons "The font" (format "%s %s" heks/font-mono heks/base-font-size))
+                     (cons "The text scale" (format "%sx" scale))
                      (cons "The modules loaded" modules)
                      (cons "The AI provider" (or provider "none"))
+                     (cons "The AI model" (or model "none"))
                      (cons "The notes" (or notes "not set"))
                      (cons "This directory" user-emacs-directory))))
     (with-current-buffer buffer

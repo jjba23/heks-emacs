@@ -446,13 +446,18 @@ enabled theme take precedence over `set-face-attribute'."
 (defun heks/font-height (mult)
   "Return an absolute face height for MULT times the current base size.
 
-The base size is `heks/base-font-size' scaled by
-`tekengrootte-scale'.  Because the result is absolute (tenths of a
-point), faces sized with it never compound with `default' or with a
-buffer face such as `variable-pitch'."
-  (round (* 10 heks/base-font-size
-            (if (boundp 'tekengrootte-scale) tekengrootte-scale 1.0)
-            mult)))
+The base size is `heks/base-font-size' scaled by `tekengrootte-scale',
+through `tekengrootte-mk-font-size' once the package is loaded so the
+two can never disagree about the scale, and with the same arithmetic
+while it is still being installed.  Because the result is absolute
+(tenths of a point), faces sized with it never compound with `default'
+or with a buffer face such as `variable-pitch'."
+  (let ((base (* 10 heks/base-font-size mult)))
+    (round (if (fboundp 'tekengrootte-mk-font-size)
+               (tekengrootte-mk-font-size base)
+             (* base (if (boundp 'tekengrootte-scale)
+                         tekengrootte-scale
+                       1.0))))))
 
 (defun heks/set-org-faces ()
   "Size and fontify the Org faces relative to the base size.
@@ -544,6 +549,8 @@ configured later, from the `with-eval-after-load' calls below."
 ;; monospace, which is also the family such a chip needs to line up with the
 ;; code around it.  The body of a message is not in either list: it is
 ;; `default', and the code in it is the monospace faces configured above.
+;; Faces that paint only a bar, a spacing or a block's background print no
+;; text at all, so they are deliberately in neither list.
 ;;
 
 (defconst heks/eca-sans-faces
@@ -551,34 +558,56 @@ configured later, from the `with-eval-after-load' calls below."
     ;; options in the header line.
     eca-chat-title-face
     eca-chat-welcome-face
+    eca-chat-welcome-logo-prompt-face
     eca-chat-resume-link-face
     eca-chat-load-more-face
     eca-chat-option-value-face
     eca-chat-trust-on-face
     eca-chat-trust-off-face
     eca-chat-usage-string-face
+    eca-chat-tps-face
+    eca-chat-turn-usage-face
     eca-chat-approval-modeline-face
     eca-chat-command-description-face
     eca-chat-elapsed-time-face
     eca-chat-time-face
+    eca-chat-dictation-face
+    eca-chat-dictation-recording-face
     eca-tab-inactive-face
     eca-chat-tab-active-face
     eca-chat-tab-inactive-active-face
     ;; A message, and the labels that say what the chat is doing with it.
     eca-chat-user-messages-face
+    eca-chat-user-message-sender-face
+    eca-chat-user-message-time-face
+    eca-chat-user-message-action-face
     eca-chat-rollback-face
     eca-chat-system-messages-face
     eca-chat-reason-label-face
     eca-chat-hook-label-face
     eca-chat-subagent-steps-info-face
     eca-chat-file-change-label-face
+    eca-chat-file-change-label-outside-workspace-face
     eca-chat-diff-view-face
     eca-chat-flag-face
+    eca-chat-flag-action-face
+    eca-chat-image-label-face
+    eca-chat-image-action-face
+    eca-chat-list-marker-face
+    eca-chat-expandable-block-chevron-face
     eca-chat-prompt-prefix-face
     eca-chat-prompt-stop-face
     eca-chat-queued-prompt-face
     eca-chat-steer-prompt-face
-    ;; A tool call: the request for approval and the three answers to it.
+    ;; A tool call: its state, the request for approval and the three
+    ;; answers to it.
+    eca-chat-tool-call-pending-face
+    eca-chat-tool-call-running-face
+    eca-chat-tool-call-progress-face
+    eca-chat-tool-call-success-face
+    eca-chat-tool-call-error-face
+    eca-chat-tool-call-job-running-face
+    eca-chat-tool-call-job-killed-face
     eca-chat-tool-call-approval-content-face
     eca-chat-tool-call-accept-face
     eca-chat-tool-call-accept-and-remember-face

@@ -269,10 +269,18 @@ in every other topic.
 | ~w~ | ~l~ | the languages of the project, measured |
 | ~w~ | ~O~ | one repository, as onefetch describes it |
 | ~w~ | ~s~ | a random order for the standup |
-| ~x~ | ~t~ | the chat window, shown or hidden |
+| ~x~ | ~c~ | the prompt, composed in a buffer |
+| ~x~ | ~d~ | a context, dropped from the system prompt |
+| ~x~ | ~g~ | the agent, chosen |
+| ~x~ | ~G~ | the next agent, cycled |
+| ~x~ | ~i~ | a question, asked inline at point |
+| ~x~ | ~K~ | the server, stopped |
 | ~x~ | ~m~ | the model, chosen |
 | ~x~ | ~p~ | the provider, chosen |
 | ~x~ | ~P~ | the provider this project uses, recorded in its `.dir-locals.el' |
+| ~x~ | ~r~ | the server, restarted |
+| ~x~ | ~S~ | a context, added to the system prompt |
+| ~x~ | ~t~ | the chat window, shown or hidden |
 | ~z~ | ~e~ | the region, grown to the next thing around it |
 | ~z~ | ~s~ | the region, shrunk back to what it was |
 | ~z~ | ~o~ | the symbol at point, lit up at every occurrence |
@@ -724,14 +732,24 @@ in every other topic.
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
+| ~C-c x G~ | ~eca-chat-cycle-agent~ | the next agent, cycled | ai.el |
+| ~C-c x K~ | ~eca-stop~ | the server, stopped | ai.el |
 | ~C-c x P~ | ~heks/ai-project-provider~ | the provider this project uses, recorded in its `.dir-locals.el' | ai.el |
+| ~C-c x S~ | ~eca-chat-add-context-to-system-prompt~ | a context, added to the system prompt | ai.el |
 | ~C-c x a~ | ~eca-chat-add-context-to-user-prompt~ | the context, added to the prompt | ai.el |
+| ~C-c x c~ | ~eca-chat-compose~ | the prompt, composed in a buffer | ai.el |
+| ~C-c x d~ | ~eca-chat-drop-context-from-system-prompt~ | a context, dropped from the system prompt | ai.el |
+| ~C-c x g~ | ~eca-chat-select-agent~ | the agent, chosen | ai.el |
+| ~C-c x i~ | ~eca-chat-inline-prompt~ | a question, asked inline at point | ai.el |
 | ~C-c x k~ | ~eca-chat-stop-prompt~ | the running prompt, stopped | ai.el |
 | ~C-c x m~ | ~eca-chat-select-model~ | the model, chosen | ai.el |
 | ~C-c x n~ | ~eca-chat-new~ | a new chat | ai.el |
+| ~C-c x o~ | ~eca~ | the chat, opened; starts the server when it is not running | ai.el |
 | ~C-c x p~ | ~heks/ai-use-provider~ | the provider, chosen | ai.el |
+| ~C-c x r~ | ~eca-restart~ | the server, restarted | ai.el |
 | ~C-c x s~ | ~eca-chat-select~ | a chat, switched to by name | ai.el |
 | ~C-c x t~ | ~eca-chat-toggle-window~ | the chat window, shown or hidden | ai.el |
+| ~C-c x w~ | ~eca-rewrite~ | the region or definition at point, rewritten by ECA | ai.el |
 
 ** ~C-c z~ the thing at point: the region grown, the symbol lit up, a place jumped to
 
