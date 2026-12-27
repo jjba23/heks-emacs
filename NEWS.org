@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.58.1 (2026-12-27)
+
+*** Changed
+
+- Emacs 32 shows its `*Warnings*` buffer at startup for the four third-party files it loads without a `lexical-binding` cookie: `(files missing-lexbind-cookie)` is now in `warning-suppress-types`, so they are logged rather than displayed.  The files are the packages' to fix.
+
 ** v1.58.0 (2026-12-27)
 
 *** Changed
