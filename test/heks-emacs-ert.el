@@ -4809,6 +4809,14 @@ as (STATUS CONTENT-TYPE BODY).  The server is returned; its port is its
       (should (string-match-p "<\\\\/script><b>x" page))
       (should-not (string-match-p "/\\*@CONFIG@\\*/ {}" page)))))
 
+(ert-deftest heks/graph/the-page-has-a-title ()
+  "The browser tab and the header both name the map (issue #1)."
+  (heks-ert--with-notes
+    (heks-ert--write (expand-file-name "t/x.org" root) "#+title: X\n")
+    (let ((page (heks/notes-graph--page (list :serve :false :data (heks/notes-graph-data)))))
+      (should (string-match-p "<title>Notes map</title>" page))
+      (should (string-match-p "<h1>Notes map</h1>" page)))))
+
 ;;
 ;; ====== Markdown prettifying ======
 ;;
