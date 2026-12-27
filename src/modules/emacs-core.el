@@ -1612,6 +1612,15 @@ in the window."
 
   (add-hook 'after-change-major-mode-hook #'my-set-custom-modeline))
 
+;; Emacs 32 warns whenever it loads a file that has no `lexical-binding'
+;; cookie, and a package written before the cookie was the norm is not this
+;; configuration's to fix: the warning is logged rather than shown at every
+;; start, which is what the suppress button beside it in the warnings buffer
+;; sets too.  This is outside the `use-package' above because that `:config'
+;; runs when `modusregel' has loaded, and a package queued ahead of it has
+;; warned by then.
+(add-to-list 'warning-suppress-types '(files missing-lexbind-cookie))
+
 ;;
 ;; ====== Tree-sitter grammars ======
 ;;

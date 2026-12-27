@@ -7030,6 +7030,14 @@ Requiring it at read time loads Emacs' copy ahead of Elpaca's activation,
 which Elpaca reports on every start."
   (should-not heks-ert--transient-loaded-by-modules))
 
+(ert-deftest heks/noise/a-package-file-with-no-cookie-is-logged-and-not-shown ()
+  "Emacs 32 warns whenever it loads a file with no `lexical-binding' cookie.
+For a package's file there is nobody here to fix it, so the warning is
+logged rather than shown at every start."
+  (require 'warnings)
+  (should (warning-suppress-p '(files missing-lexbind-cookie "/x/y.el")
+                              warning-suppress-types)))
+
 (ert-deftest heks/menus/the-transient-menus-are-defined ()
   (require 'transient)
   (dolist (menu '(heks/db-menu heks/http-response-menu heks/openapi-http-menu))
