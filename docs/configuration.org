@@ -55,6 +55,7 @@ The most useful ones to know about:
 | ~heks/prose-scale~             | Relative size of prose (~org~ and Markdown body text)    | ~1.0~              |
 | ~heks/ai-provider~             | Which AI account a session uses (see [[file:ai.org][AI]])               | ~auto~             |
 | ~heks/ai-eca-agent~            | The agent an ECA chat starts with, or the server's       | ~nil~              |
+| ~heks/ai-eca-full-frame~       | Whether a fresh ECA chat opens on the whole frame        | ~t~                |
 | ~heks/window-divider-contrast~ | How visible window separators are, from 0.0 to 1.0       | ~0.45~             |
 
 There are more than fifty of them, each documented in its own ~defcustom~;

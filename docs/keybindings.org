@@ -281,6 +281,7 @@ in every other topic.
 | ~x~ | ~r~ | the server, restarted |
 | ~x~ | ~S~ | a context, added to the system prompt |
 | ~x~ | ~t~ | the chat window, shown or hidden |
+| ~x~ | ~T~ | the chat title, chosen from the model's suggestions |
 | ~z~ | ~e~ | the region, grown to the next thing around it |
 | ~z~ | ~s~ | the region, shrunk back to what it was |
 | ~z~ | ~o~ | the symbol at point, lit up at every occurrence |
@@ -736,6 +737,7 @@ in every other topic.
 | ~C-c x K~ | ~eca-stop~ | the server, stopped | ai.el |
 | ~C-c x P~ | ~heks/ai-project-provider~ | the provider this project uses, recorded in its `.dir-locals.el' | ai.el |
 | ~C-c x S~ | ~eca-chat-add-context-to-system-prompt~ | a context, added to the system prompt | ai.el |
+| ~C-c x T~ | ~heks/ai-eca-suggest-title~ | the chat title, chosen from the model's suggestions | ai.el |
 | ~C-c x a~ | ~eca-chat-add-context-to-user-prompt~ | the context, added to the prompt | ai.el |
 | ~C-c x c~ | ~eca-chat-compose~ | the prompt, composed in a buffer | ai.el |
 | ~C-c x d~ | ~eca-chat-drop-context-from-system-prompt~ | a context, dropped from the system prompt | ai.el |

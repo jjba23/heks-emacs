@@ -1130,7 +1130,24 @@ the first of the two either way."
   (heks-verify--check "the finished-chat notice is hooked"
                       (and (memq 'heks/ai-eca-chat-finished
                                  eca-chat-finished-hook)
-                           t)))
+                           t))
+  (heks-verify--check "a chat opens on the whole frame, not a side split"
+                      (and heks/ai-eca-full-frame
+                           (null eca-chat-window-side)
+                           (null eca-chat-use-side-window)))
+  (heks-verify--check "a fresh chat full-frames through the display advice"
+                      (and (advice-member-p #'heks/ai--eca-display-full-frame
+                                            'eca-chat--display-buffer)
+                           t))
+  (heks-verify--check "the chat title is at the top of the window"
+                      (and (advice-member-p #'heks/ai--eca-header-line-with-title
+                                            'eca-chat--header-line-string)
+                           t))
+  (heks-verify--check "the title face is larger and bold"
+                      (let ((height (face-attribute 'eca-chat-title-face :height nil t))
+                            (weight (face-attribute 'eca-chat-title-face :weight nil t)))
+                        (and (numberp height) (> height 1.0)
+                             (eq weight 'bold)))))
 (let ((color (heks/window-divider-color)))
   (heks-verify--check "the separators between windows have a color"
                       (and (stringp color) (string-prefix-p "#" color)))

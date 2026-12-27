@@ -732,7 +732,14 @@ why `heks/set-base-faces' can call it on every theme change and the
   (dolist (face heks/eca-sans-faces)
     (heks/set-face face :font heks/font-sans))
   (dolist (face heks/eca-mono-faces)
-    (heks/set-face face :font heks/font-mono)))
+    (heks/set-face face :font heks/font-mono))
+  ;; A chat title says which conversation a window holds, so it is read
+  ;; from across the room rather than as a quiet label.  The height is
+  ;; relative to the base face, so tekengrootte scales it with the rest.
+  (heks/set-face 'eca-chat-title-face
+                 :font heks/font-sans
+                 :weight 'bold
+                 :height 1.2))
 
 (defun heks/set-base-faces ()
   "Adjust the base Emacs faces to my preferences.

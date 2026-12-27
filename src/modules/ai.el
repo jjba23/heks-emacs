@@ -27,6 +27,10 @@
 ;; set.  `heks/ai-eca-agent' is the default agent in the same way,
 ;; while `C-c x g' chooses one for a chat.
 ;;
+;; A chat opens on the whole frame (`heks/ai-eca-full-frame'), as an
+;; ordinary buffer rather than a side split, and its title sits at the
+;; top of the window; `C-c x T' asks the model for a better one.
+;;
 ;; ECA's server is started in the background, once, for the project the
 ;; reader is in -- quietly, without a window and without a message -- so
 ;; that the first chat opens at once rather than seconds after the key.
@@ -38,8 +42,13 @@
 
 (require 'cl-lib)
 
-;; ECA's own setting, declared so this file may read it before ECA is loaded.
+;; ECA's own settings, declared so this file may read them before ECA is loaded.
 (defvar eca-custom-command)
+(defvar eca-chat-custom-model)
+(defvar eca-chat--title)
+(defvar eca-chat--custom-title)
+(defvar eca-chat--id)
+(defvar eca-chat--display-buffer)
 
 ;;;
 ;;; Customization
@@ -84,6 +93,25 @@ it at startup would ask for a passphrase before the reader asked for
 anything.  `nil', or a file that is not there, means there is no key
 file."
   :type '(choice (const :tag "No key file" nil) file)
+  :group 'heks)
+
+(defcustom heks/ai-eca-full-frame t
+  "Whether a fresh ECA chat opens on the whole frame.
+
+The chat is then an ordinary buffer in an ordinary window -- it can be
+split, moved and buried like any other -- but opening one gives it the
+frame rather than a side split.  Switching chats, making another tab,
+or asking while a chat is already on screen leaves the layout the
+reader chose; `nil' here never closes a window for the chat."
+  :type 'boolean
+  :group 'heks)
+
+(defcustom heks/ai-eca-title-timeout 20
+  "How many seconds to wait for the model's chat title suggestions.
+
+A request that has not answered by then is given up on and the current
+title is offered for editing instead."
+  :type 'number
   :group 'heks)
 
 (defcustom heks/ai-eca-agent nil
@@ -268,6 +296,191 @@ says so; a chat on screen says nothing, because the answer is there."
                    title
                  (buffer-name (current-buffer)))))))
 
+(defun heks/ai--eca-display-full-frame (orig buffer)
+  "Display BUFFER with ORIG, on the whole frame when the chat opens fresh.
+
+A chat asked for from outside a chat gets the frame to itself: the
+window the reader was in shows the chat and the other windows are
+closed, which is the layout a conversation is read in.  A buffer that
+is already a chat -- switching chats, a new tab, a fork -- keeps the
+layout the reader gave it, and so does a chat that is already visible.
+`heks/ai-eca-full-frame' turns this off."
+  (if (and heks/ai-eca-full-frame
+           (not (derived-mode-p 'eca-chat-mode))
+           (not (get-buffer-window buffer))
+           (not (window-minibuffer-p (selected-window)))
+           (not (window-dedicated-p (selected-window))))
+      (progn
+        (delete-other-windows)
+        (funcall orig buffer))
+    (funcall orig buffer)))
+
+(defvar heks/ai--eca-title-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "<header-line> <mouse-1>")
+      #'heks/ai-eca-suggest-title)
+    map)
+  "Keymap for the chat title in the header line.")
+
+(defun heks/ai--eca-header-line-with-title (orig session)
+  "Prepend the chat title to the header line ORIG builds for SESSION.
+
+The title is what tells one chat window from another, so it is at the
+top where a reader looks for it, in `eca-chat-title-face' which this
+configuration makes larger and bold, and a click on it offers a new
+title.  Without a session there is no chat to name, and ORIG is asked
+as it is."
+  (if (not session)
+      (funcall orig session)
+    (append
+     (list (propertize (substring-no-properties (eca-chat-title))
+                       'face 'eca-chat-title-face
+                       'font-lock-face 'eca-chat-title-face
+                       'pointer 'hand
+                       'help-echo "Change this chat's title"
+                       'keymap heks/ai--eca-title-map)
+           "   ")
+     (funcall orig session))))
+
+(defun heks/ai--eca-chat-buffer ()
+  "Return the ECA chat buffer this command is about, or nil.
+
+The chat buffer at point when there is one; otherwise the active chat
+of the session ECA resolves for this buffer."
+  (cond
+   ((derived-mode-p 'eca-chat-mode) (current-buffer))
+   ((and (fboundp 'eca-session)
+         (ignore-errors (eca-chat--get-active-buffer (eca-session)))))))
+
+(defun heks/ai--eca-chat-transcript (buffer &optional limit)
+  "Return the conversation text of chat BUFFER, at most LIMIT characters.
+
+The most recent part is kept, because a title is about what the chat
+has become rather than how it began."
+  (with-current-buffer buffer
+    (let* ((text (buffer-substring-no-properties (point-min) (point-max)))
+           (limit (or limit 6000)))
+      (if (> (length text) limit)
+          (substring text (- (length text) limit))
+        text))))
+
+(defun heks/ai--eca-title-prompt (buffer)
+  "Return the prompt asking the model for titles for chat BUFFER."
+  (let ((current (with-current-buffer buffer
+                   (substring-no-properties (eca-chat-title)))))
+    (format "Suggest 3 short titles for the following chat conversation.
+Each title must name the subject specifically, at most 5 words, in the
+language of the conversation, with no numbering, quotes or trailing
+punctuation.  Return only the titles, one per line.
+
+Current title: %s
+
+Conversation:
+%s"
+            current
+            (heks/ai--eca-chat-transcript buffer))))
+
+(defun heks/ai--clean-title (line)
+  "Return LINE as a bare chat title, without a list marker or quotes."
+  (let ((title (string-trim line)))
+    (setq title (replace-regexp-in-string "\\`[0-9]+[.)]\\s-*" "" title))
+    (setq title (replace-regexp-in-string "\\`[-*•]\\s-+" "" title))
+    (setq title (replace-regexp-in-string
+                 "\\`\\(?:title\\|suggestion\\):\\s-*" "" title t))
+    (string-trim title "[ \t\"'`]+" "[ \t\"'`.!?]+")))
+
+(defun heks/ai--title-lines (text)
+  "Return the title candidates TEXT lists, cleaned and in order."
+  (when (stringp text)
+    (delete-dups
+     (cl-loop for line in (split-string text "\n" t)
+              for title = (heks/ai--clean-title line)
+              when (and (not (string-empty-p title))
+                        (<= (length title) 80))
+              collect title))))
+
+(defun heks/ai--gptel-request-sync (prompt &optional timeout)
+  "Return the text gptel's model answers PROMPT with, or nil.
+
+The request runs in a scratch buffer, so nothing is inserted into the
+chat, and the caller waits for the answer -- TIMEOUT seconds, or
+`heks/ai-eca-title-timeout' -- before giving up."
+  (require 'gptel-request)
+  (let* ((scratch (generate-new-buffer " *heks-ai-title*"))
+         (done nil)
+         (response nil)
+         (limit (+ (float-time) (or timeout heks/ai-eca-title-timeout))))
+    (unwind-protect
+        (progn
+          (gptel-request prompt
+            :buffer scratch
+            :stream nil
+            :system "You name chat sessions with short, specific titles."
+            :callback (lambda (result _info)
+                        (setq response (and (stringp result) result)
+                              done t)))
+          (while (and (not done) (< (float-time) limit))
+            (accept-process-output nil 0.1))
+          response)
+      (when (buffer-live-p scratch)
+        (kill-buffer scratch)))))
+
+(defun heks/ai--eca-set-title (buffer title)
+  "Set chat BUFFER's title to TITLE locally and on the ECA server."
+  (let ((session (ignore-errors (eca-session))))
+    (with-current-buffer buffer
+      (setq-local eca-chat--title title)
+      (setq-local eca-chat--custom-title nil)
+      (when (fboundp 'eca-chat--invalidate-tab-line-cache)
+        (eca-chat--invalidate-tab-line-cache session))
+      (when (and session (fboundp 'eca-api-request-sync))
+        (condition-case err
+            (eca-api-request-sync session
+                                  :method "chat/update"
+                                  :params (list :chatId eca-chat--id
+                                                :title title))
+          (error (message "Title set here; the server did not take it: %s"
+                          (error-message-string err)))))
+      (when (fboundp 'eca-chat--notify-status-changed)
+        (eca-chat--notify-status-changed session))
+      (force-mode-line-update t)))
+  title)
+
+(defun heks/ai-eca-suggest-title ()
+  "Give the current ECA chat a title suggested by the model.
+
+The chat's text and current title go to the model through gptel's
+request API, whose backend is the account this configuration already
+uses.  The titles it answers with are offered with completion, and the
+one chosen -- or a title typed by hand, since completion accepts it --
+is written to the chat and to the server.  When the model cannot be
+asked or does not answer in `heks/ai-eca-title-timeout' seconds, the
+current title is still offered for editing."
+  (interactive)
+  (let* ((buffer (or (heks/ai--eca-chat-buffer)
+                     (user-error "No ECA chat to name")))
+         (_session (or (ignore-errors (eca-session))
+                       (user-error "No ECA session is running")))
+         (current (with-current-buffer buffer
+                    (substring-no-properties (eca-chat-title))))
+         (response (condition-case err
+                       (heks/ai--gptel-request-sync
+                        (heks/ai--eca-title-prompt buffer))
+                     (error
+                      (message "Title suggestion failed: %s"
+                               (error-message-string err))
+                      nil)))
+         (suggestions (heks/ai--title-lines response))
+         (candidates (delete-dups
+                      (append suggestions
+                              (unless (string-empty-p current)
+                                (list current)))))
+         (choice (completing-read "Chat title: " candidates nil nil nil nil
+                                  (or (car suggestions) current))))
+    (when (and (not (string-empty-p choice))
+               (not (string= choice current)))
+      (heks/ai--eca-set-title buffer choice))))
+
 ;;;
 ;;; Pointing the tools at one of them
 ;;;
@@ -430,12 +643,19 @@ value and changes nothing."
              ("C-c x c" . eca-chat-compose)
              ("C-c x i" . eca-chat-inline-prompt)
              ("C-c x w" . eca-rewrite)
+             ("C-c x T" . heks/ai-eca-suggest-title)
              ("C-c x r" . eca-restart)
              ("C-c x K" . eca-stop)
              ("C-c x p" . heks/ai-use-provider)
              ("C-c x P" . heks/ai-project-provider))
       :config
       (setq eca-chat-auto-revert-changed-files t
+            ;; The chat is an ordinary buffer on the whole frame, not a
+            ;; side split: it can be split, moved and buried freely, and
+            ;; `heks/ai--eca-display-full-frame' gives a fresh chat the
+            ;; frame while leaving a layout the reader made alone.
+            eca-chat-window-side nil
+            eca-chat-use-side-window nil
             ;; Keep what a chat attaches -- images, saved prompts -- inside
             ;; the project it belongs to rather than in this checkout.
             eca-chat-save-chat-initial-path 'workspace-root
@@ -578,6 +798,8 @@ neither is judged from here."
   (advice-add 'eca-info :around #'heks/ai--eca-say-nothing)
   (advice-add 'eca-process-start :around #'heks/ai--eca-start-with-the-server)
   (advice-add 'eca-chat-open :around #'heks/ai--eca-open-without-window)
+  (advice-add 'eca-chat--display-buffer :around #'heks/ai--eca-display-full-frame)
+  (advice-add 'eca-chat--header-line-string :around #'heks/ai--eca-header-line-with-title)
   ;; The provider this configuration chose is the default model and the
   ;; configured agent the default one, while a chat that chose either
   ;; itself keeps it (`C-c x m', `C-c x g').

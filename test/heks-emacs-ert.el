@@ -2130,9 +2130,12 @@ failing test rather than a menu that disappears again."
       (heks/set-eca-faces))
     (should (equal (length given)
                    (+ (length heks/eca-sans-faces)
-                      (length heks/eca-mono-faces))))
+                      (length heks/eca-mono-faces)
+                      1)))
     (should (equal (cdr (assq 'eca-chat-title-face given))
-                   (list :font heks/font-sans)))
+                   (list :font heks/font-sans
+                         :weight 'bold
+                         :height 1.2)))
     (should (equal (cdr (assq 'eca-chat-tool-call-accept-face given))
                    (list :font heks/font-sans)))
     (should (equal (cdr (assq 'eca-chat-file-path-face given))
@@ -2558,6 +2561,108 @@ exports."
                    (setq said (apply #'format format args)))))
         (heks/ai-eca-chat-finished))
       (should-not said))))
+
+(ert-deftest heks/ai/a-fresh-chat-gets-the-whole-frame ()
+  "A chat opened from another buffer closes the other windows."
+  (let ((closed nil)
+        (displayed nil)
+        (heks/ai-eca-full-frame t))
+    (with-temp-buffer
+      (cl-letf (((symbol-function 'derived-mode-p) (lambda (&rest _) nil))
+                ((symbol-function 'get-buffer-window) (lambda (&rest _) nil))
+                ((symbol-function 'window-minibuffer-p) (lambda (&optional _) nil))
+                ((symbol-function 'window-dedicated-p) (lambda (&optional _) nil))
+                ((symbol-function 'delete-other-windows)
+                 (lambda (&optional _) (setq closed t))))
+        (should (eq (heks/ai--eca-display-full-frame
+                     (lambda (buffer) (setq displayed buffer) 'shown)
+                     'chat-buffer)
+                    'shown))))
+    (should closed)
+    (should (eq displayed 'chat-buffer))))
+
+(ert-deftest heks/ai/an-open-chat-keeps-the-layout-the-reader-gave-it ()
+  "A layout the reader made is not undone by switching or reopening a chat."
+  (dolist (case '((t nil t) (nil t t) (nil nil nil)))
+    (let ((closed nil)
+          (derived (nth 0 case))
+          (visible (nth 1 case))
+          (heks/ai-eca-full-frame (nth 2 case)))
+      (cl-letf (((symbol-function 'derived-mode-p) (lambda (&rest _) derived))
+                ((symbol-function 'get-buffer-window)
+                 (lambda (&rest _) (and visible 'window)))
+                ((symbol-function 'window-minibuffer-p) (lambda (&optional _) nil))
+                ((symbol-function 'window-dedicated-p) (lambda (&optional _) nil))
+                ((symbol-function 'delete-other-windows)
+                 (lambda (&optional _) (setq closed t))))
+        (heks/ai--eca-display-full-frame (lambda (_buffer) nil) 'chat-buffer))
+      (should-not closed))))
+
+(ert-deftest heks/ai/the-chat-title-is-at-the-top-of-the-window ()
+  "The header line starts with the title, in the title face."
+  (cl-letf (((symbol-function 'eca-chat-title) (lambda () "Fix the bug")))
+    (let ((header (heks/ai--eca-header-line-with-title
+                   (lambda (_session) '("model: x"))
+                   'session)))
+      (should (equal (substring-no-properties (car header)) "Fix the bug"))
+      (should (eq (get-text-property 0 'face (car header))
+                  'eca-chat-title-face))
+      (should (equal (cddr header) '("model: x")))))
+  ;; Without a session there is no chat to name.
+  (should (equal (heks/ai--eca-header-line-with-title
+                  (lambda (session) (list session))
+                  nil)
+                 '(nil))))
+
+(ert-deftest heks/ai/suggested-titles-are-cleaned-and-short ()
+  "Numbering, quotes and empty lines are not part of a title."
+  (should (equal (heks/ai--title-lines
+                  "1. Fix login bug\n2. Debug auth flow\n\n- \"Quoted title\".\n")
+                 '("Fix login bug" "Debug auth flow" "Quoted title")))
+  (should-not (heks/ai--title-lines nil)))
+
+(ert-deftest heks/ai/a-suggested-title-is-chosen-and-set ()
+  "The first suggestion is offered first and the chosen one is applied."
+  (let ((buffer (generate-new-buffer " *heks-eca-chat*"))
+        (title nil)
+        (candidates nil))
+    (unwind-protect
+        (with-current-buffer buffer
+          (cl-letf (((symbol-function 'derived-mode-p) (lambda (&rest _) t))
+                    ((symbol-function 'heks/ai--gptel-request-sync)
+                     (lambda (_prompt)
+                       "1. Fix login bug\n2. Debug auth flow\n"))
+                    ((symbol-function 'heks/ai--eca-set-title)
+                     (lambda (_buffer new) (setq title new)))
+                    ((symbol-function 'eca-session) (lambda () 'session))
+                    ((symbol-function 'eca-chat-title) (lambda () "Old title"))
+                    ((symbol-function 'completing-read)
+                     (lambda (_prompt choices &rest _)
+                       (setq candidates choices)
+                       (car choices))))
+            (heks/ai-eca-suggest-title)))
+      (kill-buffer buffer))
+    (should (equal title "Fix login bug"))
+    (should (equal candidates '("Fix login bug" "Debug auth flow" "Old title")))))
+
+(ert-deftest heks/ai/a-chosen-title-is-written-to-the-chat ()
+  "The title is set locally and the server is told to persist it."
+  (let ((buffer (generate-new-buffer " *heks-eca-chat*"))
+        (sent nil))
+    (unwind-protect
+        (with-current-buffer buffer
+          (cl-letf (((symbol-function 'eca-session) (lambda () 'session))
+                    ((symbol-function 'eca-api-request-sync)
+                     (lambda (_session &rest args) (setq sent args)))
+                    ((symbol-function 'eca-chat--notify-status-changed) #'ignore))
+            (setq-local eca-chat--id "chat-1")
+            (heks/ai--eca-set-title buffer "Fix login bug")
+            (should (equal eca-chat--title "Fix login bug"))
+            (should (null eca-chat--custom-title))
+            (should (equal (plist-get sent :method) "chat/update"))
+            (should (equal (plist-get (plist-get sent :params) :title)
+                           "Fix login bug"))))
+      (kill-buffer buffer))))
 
 ;;
 ;; ====== Preparing ECA before it is asked for ======
