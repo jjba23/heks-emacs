@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.57.0 (2026-12-27)
+
+*** Changed
+
+- ECA is easier to reach and less easy to miss: `C-c x .` opens ECA's own transient menu from any buffer, and a tool call waiting for approval in a chat that is not the selected window announces itself in the echo area with the chat title and the call (`heks/ai-eca-tool-call-notice`). Chat title suggestions now show progress while the model is asked, skip fences and introductory lines, accept more list markers, and offer titles without trailing punctuation.
+
 ** v1.56.0 (2026-12-27)
 
 *** Changed
