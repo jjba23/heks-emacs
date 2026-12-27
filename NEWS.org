@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.58.0 (2026-12-27)
+
+*** Changed
+
+- The colour preview in a buffer is `colorful-mode` (GNU ELPA) now instead of `rainbow-mode`: `C-c t r` still turns the colours on and off, the module description and keybindings reference name the new package, and the lock swaps the pin. The Notes Graph page title and heading are held by a test, so the browser view keeps saying what it is (#1).
+
 ** v1.57.0 (2026-12-27)
 
 *** Changed
