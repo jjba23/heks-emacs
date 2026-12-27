@@ -1271,7 +1271,7 @@ in the window."
          ("C-c t a" . sort-lines)
          ("C-c t w" . delete-trailing-whitespace)
          ("C-c t c" . display-fill-column-indicator-mode)
-         ("C-c t r" . rainbow-mode)
+         ("C-c t r" . colorful-mode)
          ;; These two used to live under `C-c u', back when `u' meant
          ;; "utilities"; `dev-kubernetes.el' now binds the whole of `C-c u' straight
          ;; to `kubed-prefix-map', so `u' means kubed and these moved here

@@ -117,6 +117,16 @@
 		  :source "elpaca-menu-lock-file" :id circe :type git
 		  :protocol https :inherit t :depth treeless :ref
 		  "50ac3bc96a0db359a877162a1033b41ba0d01bb8"))
+ (colorful-mode :source "elpaca-menu-lock-file" :recipe
+		(:package "colorful-mode" :repo
+			  ("https://github.com/DevelopmentCool2449/colorful-mode"
+			   . "colorful-mode")
+			  :tar "1.2.6" :host gnu :files
+			  ("*" (:exclude ".git")) :source
+			  "elpaca-menu-lock-file" :id colorful-mode :type git
+			  :protocol https
+			  :inherit t :depth treeless :ref
+			  "ecfdc0da04023c6cdfe47d7e918cee6769dbbe65"))
  (compat :source "elpaca-menu-lock-file" :recipe
 	 (:package "compat" :repo "emacs-compat/compat" :tar
 		   "31.1.0.0" :host github :files
@@ -1203,15 +1213,6 @@
 		  "elpaca-menu-lock-file" :id queue :type git
 		  :protocol https :inherit t :depth treeless :ref
 		  "8df1334d54d4735d2f821790422a850dfaaa08ef"))
- (rainbow-mode :source "elpaca-menu-lock-file" :recipe
-	       (:package "rainbow-mode" :repo
-			 "emacsmirror/rainbow-mode" :tar "1.0.7" :host
-			 github :branch "master" :files
-			 ("*" (:exclude ".git")) :source
-			 "elpaca-menu-lock-file" :id rainbow-mode
-			 :type git :protocol https :inherit t :depth
-			 treeless :ref
-			 "9d333d3a92132c2a9057d2a39e1ebd8cc575a1bb"))
  (request :source "elpaca-menu-lock-file" :recipe
 	  (:package "request" :repo "tkf/emacs-request" :fetcher
 		    github :files ("request.el") :source

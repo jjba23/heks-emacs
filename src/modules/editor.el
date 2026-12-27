@@ -15,8 +15,8 @@
   :config (super-save-mode +1)
   (add-to-list 'super-save-hook-triggers 'find-file-hook))
 
-(use-package rainbow-mode
-  :ensure (:host github :repo "emacsmirror/rainbow-mode" :branch "master"))
+(use-package colorful-mode
+  :ensure t)
 
 (use-package move-text
   :ensure t

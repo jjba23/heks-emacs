@@ -685,7 +685,7 @@ in every other topic.
 | ~C-c t n~ | ~hl-todo-next~ | the next TODO or FIXME in this buffer | dev-tools.el |
 | ~C-c t o~ | ~olivetti-mode~ | writing in the middle of the window | ui.el |
 | ~C-c t p~ | ~hl-todo-previous~ | the previous one | dev-tools.el |
-| ~C-c t r~ | ~rainbow-mode~ | colour names, shown as colours | emacs-core.el |
+| ~C-c t r~ | ~colorful-mode~ | colour names, shown as colours | emacs-core.el |
 | ~C-c t w~ | ~delete-trailing-whitespace~ | the whitespace at the end of the lines | emacs-core.el |
 | ~C-c t y~ | ~heks/dired-copy-marked-files-content~ | the marked files' contents, copied | emacs-core.el |
 

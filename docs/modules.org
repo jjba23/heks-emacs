@@ -143,7 +143,7 @@ It also compares them.  ~C-c r g~ -- and ~maak themes~, which is the same thing 
 Configures the HEKS welcome/dashboard screen. Defines project, work, and action bookmarks, turns on welkomscherm's banner and per-item icons, and makes the welcome screen the initial buffer when possible.
 
 ** =editor.el=
-Contains general editor-quality-of-life improvements such as automatic saving, rainbow-mode, and convenient text movement.
+Contains general editor-quality-of-life improvements such as automatic saving, colorful-mode, and convenient text movement.
 
 Two things about the text at point are here rather than anywhere else, because they are about what a buffer is made of rather than about a language: ~C-c z e~ grows the region by what it is made of -- a word, the string around it, the form, the definition -- and ~C-c z s~ shrinks it again (~expand-region~), and ~C-c # e~ opens the file at point again as root, through TRAMP, for the file that has to be edited and cannot be written by this user (~sudo-edit~).
 
