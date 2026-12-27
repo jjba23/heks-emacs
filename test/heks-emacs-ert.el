@@ -2562,6 +2562,33 @@ exports."
         (heks/ai-eca-chat-finished))
       (should-not said))))
 
+(ert-deftest heks/ai/an-approval-outside-the-chat-says-so ()
+  "A tool call waiting for approval reaches the echo area with its chat."
+  (let ((said nil)
+        (other (generate-new-buffer "heks-other-buffer")))
+    (unwind-protect
+        (with-temp-buffer
+          (cl-letf (((symbol-function 'selected-window) (lambda () 'window))
+                    ((symbol-function 'window-buffer)
+                     (lambda (&optional _window) other))
+                    ((symbol-function 'eca-chat-title) (lambda () "Fix the bug"))
+                    ((symbol-function 'message)
+                     (lambda (format &rest args)
+                       (setq said (apply #'format format args)))))
+            (heks/ai-eca-tool-call-notice
+             'session (list :type "toolCallRun"
+                            :manualApproval t
+                            :summary "Run tests"))
+            (should (string-match-p "approval" said))
+            (should (string-match-p "Fix the bug" said))
+            (should (string-match-p "Run tests" said))
+            ;; A call that needs no approval is not announced.
+            (setq said nil)
+            (heks/ai-eca-tool-call-notice
+             'session (list :type "toolCallRun" :summary "Run tests"))
+            (should-not said)))
+      (kill-buffer other))))
+
 (ert-deftest heks/ai/a-fresh-chat-gets-the-whole-frame ()
   "A chat opened from another buffer closes the other windows."
   (let ((closed nil)
@@ -2617,8 +2644,8 @@ exports."
 (ert-deftest heks/ai/suggested-titles-are-cleaned-and-short ()
   "Numbering, quotes and empty lines are not part of a title."
   (should (equal (heks/ai--title-lines
-                  "1. Fix login bug\n2. Debug auth flow\n\n- \"Quoted title\".\n")
-                 '("Fix login bug" "Debug auth flow" "Quoted title")))
+                  "Here are three titles:\n1. Fix login bug\n2. Debug auth flow\n\n- \"Quoted title\".\n(3) Third title\n```\n")
+                 '("Fix login bug" "Debug auth flow" "Quoted title" "Third title")))
   (should-not (heks/ai--title-lines nil)))
 
 (ert-deftest heks/ai/a-suggested-title-is-chosen-and-set ()

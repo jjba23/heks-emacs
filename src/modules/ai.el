@@ -296,6 +296,24 @@ says so; a chat on screen says nothing, because the answer is there."
                    title
                  (buffer-name (current-buffer)))))))
 
+(defun heks/ai-eca-tool-call-notice (_session content)
+  "Say when a tool call waits for approval in a chat the reader is not in.
+
+`eca-chat-tool-call-functions' runs with the chat buffer current after
+the call was rendered.  A call with `:manualApproval' is one the reader
+has to answer before the turn can continue, so when the chat is not the
+selected window's buffer the echo area says which call it is."
+  (when (and (plist-get content :manualApproval)
+             (not (eq (current-buffer) (window-buffer (selected-window)))))
+    (let ((title (if (fboundp 'eca-chat-title)
+                     (substring-no-properties (eca-chat-title))
+                   (buffer-name (current-buffer)))))
+      (message "ECA needs approval (%s): %s"
+               title
+               (or (plist-get content :summary)
+                   (plist-get content :name)
+                   "a tool call")))))
+
 (defun heks/ai--eca-display-full-frame (orig buffer)
   "Display BUFFER with ORIG, on the whole frame when the chat opens fresh.
 
@@ -382,20 +400,32 @@ Conversation:
 
 (defun heks/ai--clean-title (line)
   "Return LINE as a bare chat title, without a list marker or quotes."
-  (let ((title (string-trim line)))
-    (setq title (replace-regexp-in-string "\\`[0-9]+[.)]\\s-*" "" title))
+  (let ((case-fold-search t)
+        (title (string-trim line)))
+    (setq title (replace-regexp-in-string "\\`[0-9]+[.):]\\s-*" "" title))
+    (setq title (replace-regexp-in-string
+                 "\\`([0-9]+)[.):]?\\s-*" "" title))
     (setq title (replace-regexp-in-string "\\`[-*•]\\s-+" "" title))
     (setq title (replace-regexp-in-string
-                 "\\`\\(?:title\\|suggestion\\):\\s-*" "" title t))
-    (string-trim title "[ \t\"'`]+" "[ \t\"'`.!?]+")))
+                 "\\`\\(?:title\\|suggestion\\):\\s-*" "" title))
+    (string-trim title "[ \t\"'`]+" "[ \t\"'`.!?:]+")))
 
 (defun heks/ai--title-lines (text)
-  "Return the title candidates TEXT lists, cleaned and in order."
+  "Return the title candidates TEXT lists, cleaned and in order.
+
+A line that introduces the list rather than naming the chat -- \"Here
+are three titles:\", \"Sure\" -- and a fence the model wrapped the
+answer in are not candidates."
   (when (stringp text)
     (delete-dups
      (cl-loop for line in (split-string text "\n" t)
               for title = (heks/ai--clean-title line)
               when (and (not (string-empty-p title))
+                        (not (string-match-p "\\`\\(?:```\\|~~~\\)" line))
+                        (not (let ((case-fold-search t))
+                               (string-match-p
+                                "\\`\\(?:here\\(?:'s\\| are\\)\\|sure\\|certainly\\|okay\\)\\b"
+                                title)))
                         (<= (length title) 80))
               collect title))))
 
@@ -463,13 +493,15 @@ current title is still offered for editing."
                        (user-error "No ECA session is running")))
          (current (with-current-buffer buffer
                     (substring-no-properties (eca-chat-title))))
-         (response (condition-case err
-                       (heks/ai--gptel-request-sync
-                        (heks/ai--eca-title-prompt buffer))
-                     (error
-                      (message "Title suggestion failed: %s"
-                               (error-message-string err))
-                      nil)))
+         (response (progn
+                     (message "Asking the model for chat titles...")
+                     (condition-case err
+                         (heks/ai--gptel-request-sync
+                          (heks/ai--eca-title-prompt buffer))
+                       (error
+                        (message "Title suggestion failed: %s"
+                                 (error-message-string err))
+                        nil))))
          (suggestions (heks/ai--title-lines response))
          (candidates (delete-dups
                       (append suggestions
@@ -644,6 +676,7 @@ value and changes nothing."
              ("C-c x i" . eca-chat-inline-prompt)
              ("C-c x w" . eca-rewrite)
              ("C-c x T" . heks/ai-eca-suggest-title)
+             ("C-c x ." . eca-transient-menu)
              ("C-c x r" . eca-restart)
              ("C-c x K" . eca-stop)
              ("C-c x p" . heks/ai-use-provider)
@@ -666,6 +699,7 @@ value and changes nothing."
             ;; them.
             eca-chat-trust-enable nil)
       (add-hook 'eca-chat-finished-hook #'heks/ai-eca-chat-finished)
+      (add-hook 'eca-chat-tool-call-functions #'heks/ai-eca-tool-call-notice)
       (heks/ai-use-provider))
   (error (message "ECA is not installed: %s" (error-message-string err))))
 

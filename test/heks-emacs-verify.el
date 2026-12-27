@@ -1131,6 +1131,12 @@ the first of the two either way."
                       (and (memq 'heks/ai-eca-chat-finished
                                  eca-chat-finished-hook)
                            t))
+  (heks-verify--check "an approval waited for out of view is announced"
+                      (and (memq 'heks/ai-eca-tool-call-notice
+                                 eca-chat-tool-call-functions)
+                           t))
+  (heks-verify--check "the ECA menu is reachable from any buffer"
+                      (and (commandp 'eca-transient-menu) t))
   (heks-verify--check "a chat opens on the whole frame, not a side split"
                       (and heks/ai-eca-full-frame
                            (null eca-chat-window-side)

@@ -733,6 +733,7 @@ in every other topic.
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
+| ~C-c x .~ | ~eca-transient-menu~ | the ECA menu: chat, context, server and workspace | ai.el |
 | ~C-c x G~ | ~eca-chat-cycle-agent~ | the next agent, cycled | ai.el |
 | ~C-c x K~ | ~eca-stop~ | the server, stopped | ai.el |
 | ~C-c x P~ | ~heks/ai-project-provider~ | the provider this project uses, recorded in its `.dir-locals.el' | ai.el |
