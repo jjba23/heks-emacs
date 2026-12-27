@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.56.0 (2026-12-27)
+
+*** Changed
+
+- A fresh ECA chat now opens on the whole frame rather than a side split, as an ordinary buffer that can still be split, moved and buried freely (`heks/ai-eca-full-frame` turns the whole-frame opening off). Its title is at the top of the window in a larger bold clickable header line, and `C-c x T` (`heks/ai-eca-suggest-title`) asks the model through gptel for three short title suggestions, offers them with completion, and writes the chosen title to the chat and the server; `heks/ai-eca-title-timeout` bounds the wait.
+
 ** v1.55.0 (2026-12-27)
 
 *** Changed
