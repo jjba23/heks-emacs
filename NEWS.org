@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.55.0 (2026-12-27)
+
+*** Changed
+
+- `C-c x` gains the rest of ECA: open the chat, compose a prompt, ask inline at point, rewrite a region, add or drop system-prompt context, choose or cycle the agent, restart or stop the server. The provider and `heks/ai-eca-agent` are now defaults rather than forced values, so `C-c x m` selects a model per chat again instead of ECA refusing while `eca-chat-custom-model` is set; ECA reverts edited files, keeps attachments in the project, restores chats on restart, leaves tool-call trust off, and says when a turn finishes out of view. Its current faces get the sans or mono family by what they print, `heks/font-height` now scales through `tekengrootte-mk-font-size` so tekengrootte owns the text scale, and `heks/about` reports the scale and the AI model.
+
 ** v1.54.3 (2026-12-18)
 
 *** Fixed
