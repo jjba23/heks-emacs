@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.66.0 (2026-12-28)
+
+*** Changed
+
+- The fleet screen is `repodetails.el` (https://github.com/jjba23/repodetails.el), the package `vloot.el` became: it reads and draws every repository itself instead of running onefetch -- git says what the history holds, the files are counted for their languages and lines of code, the manifest says the description and the version, the licence file says the licence -- and the lock is bumped to v0.4.0. What is left in `onefetch.el` is the recipe, `C-c w o` (`repodetails`) and `C-c w O` (`repodetails-project`), and the paragraph saying where the code went; `docs/onefetch.org` names the package and its settings, and the doctor no longer asks for `onefetch`.
+
 ** v1.65.0 (2026-12-28)
 
 *** Changed
