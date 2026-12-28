@@ -57,7 +57,7 @@
 (declare-function eglot "eglot" (&rest args))
 (declare-function eglot-current-server "eglot" (&optional server))
 (declare-function flymake-show-buffer-diagnostics "flymake" (&optional arg))
-(declare-function heks/hover-open "heks/dev-hover" ())
+(declare-function loep-open "loep" ())
 (declare-function heks/openapi-mode "heks/openapi" (&optional arg))
 (declare-function heks/openapi-view "heks/openapi" ())
 (declare-function heks/preview "heks/render" (&optional buffer))
@@ -251,12 +251,12 @@ all timers: starting the server the way M-x eglot does keeps it immediate."
 (defun heks/demo--hover ()
   "Ask for the documentation of the symbol at point, in a window."
   (heks/demo--open "docs/demo/samples/tour.sh" "printf")
-  (heks/demo--call 'heks/hover-open))
+  (heks/demo--call 'loep-open))
 
 (defun heks/demo--diagnostics ()
   "Show the Flymake findings of the shell sample, on their own."
   (heks/demo--open "docs/demo/samples/tour.sh")
-  (when-let* ((doc (get-buffer "*heks-hover-doc*"))
+  (when-let* ((doc (get-buffer "*loep-doc*"))
               (window (get-buffer-window doc)))
     (quit-window nil window))
   (delete-other-windows)

@@ -862,6 +862,11 @@
 		     :type git :protocol https :inherit t :depth
 		     treeless :ref
 		     "e0bc07ec41203b72386a2b878b6c8a65c28f4ced"))
+ (loep :source "elpaca-menu-lock-file" :recipe
+       (:source "User Declaration" :package "loep" :id loep :host
+		github :repo "jjba23/loep.el" :branch "main" :type git
+		:protocol https :inherit t :depth treeless :ref
+		"8c92c056a1f267d8b143f64ded301630b63ac8c7"))
  (lua-mode :source "elpaca-menu-lock-file" :recipe
 	   (:package "lua-mode" :repo "immerrr/lua-mode" :fetcher
 		     github :files
