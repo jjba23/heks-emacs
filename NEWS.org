@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.64.0 (2026-12-28)
+
+*** Changed
+
+- The contrast arithmetic and the reading of a palette's own face specs are [[https://github.com/jjba23/leesbaar.el][leesbaar.el]], a package of its own: the WCAG 2.1 ratio, the blend, the repaint of a face a palette painted the colour of its own background, and the four tests that came with them.  What stays here is the taste -- which faces are held to what, the 4.5 floor for body text, the 1.2 that means visible at all, the separator's own blend and its 1.5 -- and `maak contrast` reads through the package: 32 palettes, 672 checks, 0 failures, 4 repainted.
+
 ** v1.63.0 (2026-12-28)
 
 *** Changed
