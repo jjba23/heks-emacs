@@ -1594,6 +1594,11 @@
 		    :type git :protocol https :inherit t :depth
 		    treeless :ref
 		    "927a310c084cefba91bfe7abea71668ba0d557a7"))
+ (vloot :source "elpaca-menu-lock-file" :recipe
+	(:source "User Declaration" :package "vloot" :id vloot :host
+		 github :repo "jjba23/vloot.el" :branch "trunk" :type
+		 git :protocol https :inherit t :depth treeless :ref
+		 "0eeba0493b9dc9bba3e56fbc01da5bcd072a0bfb"))
  (welkomscherm :source "elpaca-menu-lock-file" :recipe
 	       (:source "elpaca-menu-lock-file" :package
 			"welkomscherm" :id welkomscherm :host codeberg

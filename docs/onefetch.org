@@ -19,16 +19,16 @@ sparkline and the art are the program's, not an imitation of them.
 
 * The fleet screen: =C-c w o=
 
-=M-x heks/onefetch= (or =C-c w o=) draws every repository found one level
-down in =heks/onefetch-directories= (~~/Hacking~ by default) in one buffer,
-=*heks/onefetch*=, a block per repository, ordered by name or by the date of
+=M-x vloot= (or =C-c w o=) draws every repository found one level
+down in =vloot-directories= (~~/Hacking~ by default) in one buffer,
+=*vloot*=, a block per repository, ordered by name or by the date of
 the last commit.
 
 Nothing is waited for.  The window is drawn in a millisecond and the work
 happens behind it: one shell process walks the directories and asks =git=
 for the commit each checkout is at, saying it as it goes, and each repository
 is added to the screen and described as the answers arrive,
-=heks/onefetch-parallelism= of them at a time.  A checkout with a million
+=vloot-parallelism= of them at a time.  A checkout with a million
 commits is a block that arrives a few seconds late rather than a window that
 does not open.
 
@@ -75,7 +75,7 @@ anywhere in it -- or on the blank line under it -- knows which one is meant.
 
 The flags are what makes onefetch say one thing rather than another, and the
 ones worth changing while the screen is looked at are in a transient menu.
-Every one of them changes =heks/onefetch-arguments= and asks onefetch again,
+Every one of them changes =vloot-arguments= and asks onefetch again,
 because the arguments are part of what a description is: the same commit
 described with the art left out is a different description.
 
@@ -110,12 +110,12 @@ onefetch refuse the whole command rather than quietly leave it out.
 
 Nothing in the menu is written to disk: it is a flag to try while the screen
 is being read.  What should hold for every session is set in
-=heks/onefetch-arguments= (see [[#settings][Settings]]).
+=vloot-arguments= (see [[#settings][Settings]]).
 
 * One repository: =C-c w O=
 
-=M-x heks/onefetch-project= (or =C-c w O=) draws one repository instead of
-the fleet, in a buffer named after it, =*heks/onefetch: NAME*=.  It is the
+=M-x vloot-project= (or =C-c w O=) draws one repository instead of
+the fleet, in a buffer named after it, =*vloot: NAME*=.  It is the
 same mode with one block in it, so the same keys work, and the header names
 the repository and its path rather than counting them.
 
@@ -124,7 +124,7 @@ What it asks about, in order:
 1. the block point is in, when it is pressed on the fleet's screen;
 2. the current buffer's project (its root, which may be a directory inside
    the repository);
-3. a checkout of =heks/onefetch-directories=, picked from a prompt.
+3. a checkout of =vloot-directories=, picked from a prompt.
 
 A prefix argument (=C-u=) asks for any directory instead, for a repository
 that lives outside those directories.  A directory that is not in a
@@ -146,14 +146,14 @@ order, the filter -- are not offered in its key line.
 
 | Variable                            | What it is                                                           |
 |-------------------------------------+----------------------------------------------------------------------|
-| =heks/onefetch-directories=         | the directories whose repositories the fleet shows (~~/Hacking~)     |
-| =heks/onefetch-executable=          | the program that describes a repository (=onefetch= on the =PATH=)   |
-| =heks/onefetch-arguments=           | the arguments every call is given (=--true-color always= by default) |
-| =heks/onefetch-order=               | =name= or =recent=, the order the fleet is shown in                  |
-| =heks/onefetch-parallelism=         | how many repositories are described at once (4)                      |
-| =heks/onefetch-buffer-name=         | the fleet's buffer (=*heks/onefetch*\))                              |
-| =heks/onefetch-project-buffer-name= | one repository's buffer, a =format= string (=*heks/onefetch: %s*\))  |
-| =heks/onefetch-ssh-config=          | the ssh configuration that says which machine an alias stands for    |
+| =vloot-directories=             | the directories whose repositories the fleet shows (~~/Hacking~)     |
+| =vloot-executable=          | the program that describes a repository (=onefetch= on the =PATH=)   |
+| =vloot-arguments=               | the arguments every call is given (=--true-color always= by default) |
+| =vloot-order=               | =name= or =recent=, the order the fleet is shown in                  |
+| =vloot-parallelism=             | how many repositories are described at once (4)                      |
+| =vloot-buffer-name=         | the fleet's buffer (=*vloot*\))                              |
+| =vloot-project-buffer-name= | one repository's buffer, a =format= string (=*vloot: %s*\))  |
+| =vloot-ssh-config=          | the ssh configuration that says which machine an alias stands for    |
 
 The one argument that is not onefetch's own default is the colour.  Asked
 for =auto=, onefetch decides from the terminal it is writing to, and a
@@ -162,19 +162,19 @@ eight palette colours in turn rather than each language's own.  Emacs can
 show the true colours, and =--true-color always= asks for them.
 
 Everything else onefetch offers on its command line is an entry in
-=heks/onefetch-arguments= as it is on the command line --
+=vloot-arguments= as it is on the command line --
 =--number-of-authors=, =--no-art=, =--disabled-fields= and the rest -- so a
 setting can be made to hold for every screen, and =m= changes the ones worth
 changing while a screen is looked at.
 
 #+begin_src emacs-lisp
-(use-package heks/onefetch
+(use-package vloot
   :config
-  (setq heks/onefetch-directories '("~/Hacking" "~/src")
-        heks/onefetch-parallelism 6
-        heks/onefetch-arguments '("--true-color" "always"
-                                  "--number-of-authors" "7"
-                                  "--no-bots")))
+  (setq vloot-directories '("~/Hacking" "~/src")
+        vloot-parallelism 6
+        vloot-arguments '("--true-color" "always"
+                          "--number-of-authors" "7"
+                          "--no-bots")))
 #+end_src
 
 * Where a repository came from
@@ -195,7 +195,7 @@ under it, and =b= opens =github.com= rather than a name nothing resolves.
 * Asking again, and what is remembered
 
 A description is kept for the session it was got in, in
-=heks/onefetch--cache=, by directory, commit and arguments.  The same commit
+=vloot--cache=, by directory, commit and arguments.  The same commit
 described with the same arguments would be the same words, so it is not asked
 for twice; a file on disk would have to say when it stopped being true -- a
 working tree that was edited, a branch that was fetched.
@@ -238,8 +238,8 @@ seconds, and nobody wants that spent on a buffer that is gone.
 
 | What you see                              | What it is                                                         |
 |-------------------------------------------+--------------------------------------------------------------------|
-| =onefetch is not installed=               | =heks/onefetch-executable= is not on the =PATH=; install it        |
-| =nothing under ... is a repository=       | every directory of =heks/onefetch-directories= is missing or empty |
+| =onefetch is not installed=               | =vloot-executable= is not on the =PATH=; install it        |
+| =nothing under ... is a repository=       | every directory of =vloot-directories= is missing or empty |
 | a block saying it is not a git repository | the checkout has no =.git= any more, or it is not a checkout       |
 | a block saying there are no commits       | the repository was created and never committed to                  |
 | =... has no remote to open=               | =b= was pressed on a repository with no remote                     |
