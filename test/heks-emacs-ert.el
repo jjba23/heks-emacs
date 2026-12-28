@@ -74,6 +74,14 @@ activates its build, which Elpaca reports on every start.")
   (when (file-directory-p build)
     (add-to-list 'load-path build)))
 
+;; `leesbaar' is the contrast arithmetic `ui.el' and `dev-folding.el' blend
+;; with: `use-package' is stubbed above, so the package is asked for here
+;; where it has been installed -- and a test that needs it skips otherwise.
+(let ((build (expand-file-name "leesbaar" (expand-file-name "~/.emacs.d/elpaca/builds/"))))
+  (when (file-directory-p build)
+    (add-to-list 'load-path build)
+    (require 'leesbaar nil t)))
+
 ;; `which-key' is part of Emacs 30 and later; on anything older the two
 ;; tests that read its replacement list are skipped.
 (require 'which-key nil t)
@@ -5627,32 +5635,6 @@ OBS `_service' file is the XML that names a package's sources."
 ;;
 ;; ====== Faces a palette may paint faintly, but not invisibly ======
 ;;
-
-(ert-deftest heks/contrast/the-ratio-is-the-specification-s-arithmetic ()
-  "White on black is the 21:1 the WCAG formula gives, and equal is 1:1."
-  (should (equal (round (heks/contrast-ratio "#ffffff" "#000000")) 21))
-  (should (equal (round (heks/contrast-ratio "#000000" "#000000")) 1))
-  (should (equal (round (heks/contrast-ratio "#cccccc" "#111122")) 12))
-  (should-not (heks/contrast-ratio "not-a-colour" "#000000")))
-
-(ert-deftest heks/contrast/a-readable-face-is-left-exactly-as-the-palette-made-it ()
-  "Only a face that is nearly invisible is repainted."
-  (should (equal (heks/readable-color "#cccccc" "#111122" "#cccccc") "#cccccc")))
-
-(ert-deftest heks/contrast/an-invisible-face-is-repainted-until-it-can-be-read ()
-  "The palette's own body colour, dimmed as little as it can be."
-  (let ((repainted (heks/readable-color "#111122" "#111122" "#cccccc")))
-    (should-not (equal repainted "#111122"))
-    (should (>= (heks/contrast-ratio repainted "#111122")
-                heks/readable-target-ratio))
-    ;; and it is dimmer than the body text, so a comment still reads as one
-    (should (< (heks/contrast-ratio repainted "#111122")
-               (heks/contrast-ratio "#cccccc" "#111122")))))
-
-(ert-deftest heks/contrast/the-repainted-faces-are-the-ones-a-palette-breaks ()
-  "The faces the check found invisible in a real palette are guarded."
-  (dolist (face '(font-lock-comment-face mode-line-inactive shadow line-number))
-    (should (memq face heks/readable-faces))))
 
 (ert-deftest heks/tour/a-step-runs-the-key-it-names ()
   "The tour is executable: a step is the key it shows, not a description."

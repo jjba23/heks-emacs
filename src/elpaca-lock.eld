@@ -862,6 +862,12 @@
 		     :type git :protocol https :inherit t :depth
 		     treeless :ref
 		     "e0bc07ec41203b72386a2b878b6c8a65c28f4ced"))
+ (leesbaar :source "elpaca-menu-lock-file" :recipe
+	   (:source "User Declaration" :package "leesbaar" :id
+		    leesbaar :host github :repo "jjba23/leesbaar.el"
+		    :branch "trunk" :type git :protocol https :inherit
+		    t :depth treeless :ref
+		    "567c6cf1a604d007d7f1dafeadd6a6e440214466"))
  (loep :source "elpaca-menu-lock-file" :recipe
        (:source "User Declaration" :package "loep" :id loep :host
 		github :repo "jjba23/loep.el" :branch "trunk" :type git

@@ -26,8 +26,8 @@
 ;; (min-colors 256))', so on that frame they have no background at all, and
 ;; `color-values' snaps a colour to the terminal's eight.  The first
 ;; alternative of a face spec is the one written for a true-colour display
-;; -- the palette itself -- and that is what is read here.  `heks/blend-colors'
-;; and `heks/color-components' (see `modules/ui.el') already resolve colours
+;; -- the palette itself -- and that is what is read here.  `leesbaar-blend'
+;; and `leesbaar-color-components' (see `leesbaar.el') already resolve colours
 ;; without asking a display, and are what the separator check uses.
 ;;
 ;; A check that cannot fail is decoration, so the file ends with a negative
@@ -63,12 +63,6 @@
   "Load the module NAME from the source tree and return its feature."
   (load (expand-file-name (format "modules/%s.el" name) heks-contrast--source) nil t))
 
-;; `ui.el` is what blends the separators, and `theme.el` is where the list
-;; of palettes is; `emacs-core.el` is loaded first because the settings the
-;; other two define are read through the group it declares.
-(dolist (module '("heks-emacs" "emacs-core" "ui" "theme"))
-  (heks-contrast--module module))
-
 ;; A palette is a file named `<theme>-theme.el' in a package directory under
 ;; Elpaca's builds, and `load-theme' finds it once that directory is on the
 ;; theme path.  Every build is on `load-path' too, because a theme file
@@ -80,6 +74,16 @@
         (add-to-list 'load-path directory)
         (when (directory-files directory nil "-theme\\.el\\'")
           (add-to-list 'custom-theme-load-path directory))))))
+
+;; The arithmetic and the reading of a palette are `leesbaar.el', a package of
+;; its own; `use-package' is stubbed above, so it is asked for here.
+(require 'leesbaar)
+
+;; `ui.el` is what blends the separators, and `theme.el` is where the list
+;; of palettes is; `emacs-core.el` is loaded first because the settings the
+;; other two define are read through the group it declares.
+(dolist (module '("heks-emacs" "emacs-core" "ui" "theme"))
+  (heks-contrast--module module))
 
 ;;
 ;; The faces that carry text, and the floors they are held to.
@@ -144,48 +148,11 @@ the point below which it is a rumour rather than an edge.")
 ;; Reading a palette.
 ;;
 
-(defun heks-contrast--face-spec (theme face)
-  "Return the plist THEME gives FACE for a true-colour display, or nil.
 
-The face specs live in the theme's own settings -- `theme-face' entries,
-each a list of alternatives, the first of which is the one written for the
-richest display, which is the palette; the later ones are the fallbacks for
-terminals with fewer colours, and reading those would be asking what the
-palette looks like on hardware nobody here has.
 
-An alternative is written two ways in the wild: `(DISPLAY . PLIST)', which
-is what `custom-theme-set-faces' documents, and `(DISPLAY (PLIST))', which
-several of the palettes here are generated with.  Both are read, and a
-spec with no display condition at all is a plist on its own."
-  (let* ((entry (seq-find (lambda (setting)
-                            (and (eq (car setting) 'theme-face)
-                                 (eq (nth 1 setting) face)))
-                          (get theme 'theme-settings)))
-         (alternative (car (nth 3 entry))))
-    (cond
-     ((keywordp (car alternative)) alternative)
-     ((keywordp (car-safe (cdr alternative))) (cdr alternative))
-     ((keywordp (car-safe (car-safe (cdr alternative)))) (car (cdr alternative)))
-     (t nil))))
 
-(defun heks-contrast--color (theme face attribute)
-  "Return the colour THEME gives FACE for ATTRIBUTE, or nil."
-  (let ((value (plist-get (heks-contrast--face-spec theme face) attribute)))
-    (and (stringp value)
-         (not (string-prefix-p "unspecified" value))
-         value)))
 
-(defun heks-contrast--colours (theme face)
-  "Return the (FOREGROUND . BACKGROUND) THEME paints FACE with, or nil.
 
-A face that names no background is drawn on the palette's, and a face
-that names no foreground is written in the palette's -- which is what the
-display does with it."
-  (let ((body-background (heks-contrast--color theme heks-contrast--body-face :background))
-        (body-foreground (heks-contrast--color theme heks-contrast--body-face :foreground)))
-    (let ((foreground (or (heks-contrast--color theme face :foreground) body-foreground))
-          (background (or (heks-contrast--color theme face :background) body-background)))
-      (and foreground background (cons foreground background)))))
 
 ;;
 ;; The check.
@@ -202,7 +169,7 @@ display does with it."
 
 (defun heks-contrast--check (label foreground background threshold)
   "Record that FOREGROUND on BACKGROUND is at least THRESHOLD, for LABEL."
-  (let ((ratio (heks/contrast-ratio foreground background)))
+  (let ((ratio (leesbaar-contrast foreground background)))
     (setq heks-contrast--checks (1+ heks-contrast--checks))
     (cond
      ((null ratio)
@@ -225,7 +192,7 @@ display does with it."
 A palette that paints its comments faintly is making a choice; this is
 where the choice is written down rather than failed.  It is a report, so
 nothing here can make `maak contrast' exit non-zero."
-  (let ((ratio (heks/contrast-ratio foreground background)))
+  (let ((ratio (leesbaar-contrast foreground background)))
     (when (and ratio (< ratio heks-contrast--body-ratio))
       (setq heks-contrast--notes (1+ heks-contrast--notes))
       (when (getenv "HEKS_CONTRAST_VERBOSE")
@@ -236,7 +203,7 @@ nothing here can make `maak contrast' exit non-zero."
 
 What is checked is the colour a face ends up with, not the colour the
 palette wrote: a face the palette made nearly invisible is repainted at
-load (`heks/set-readable-faces'), and the check reads it through the same
+load (`leesbaar-set-readable-faces'), and the check reads it through the same
 function, so a palette that is corrected here is a palette that is
 readable in the editor."
   (let ((loaded (condition-case _err (load-theme theme t) (error nil))))
@@ -247,7 +214,7 @@ readable in the editor."
      (t
       (setq heks-contrast--palettes (1+ heks-contrast--palettes))
       (disable-theme theme)
-      (let ((body (heks-contrast--colours theme heks-contrast--body-face)))
+      (let ((body (leesbaar-theme-colours theme heks-contrast--body-face)))
         (if (null body)
             ;; A theme that names neither a background nor a colour for its
             ;; body text is one this check cannot read, which is worth
@@ -258,15 +225,15 @@ readable in the editor."
           (heks-contrast--check (format "%s: body text" theme)
                                 (car body) (cdr body) heks-contrast--body-ratio)
           (dolist (face heks-contrast--text-faces)
-            (let ((colours (heks-contrast--colours theme face)))
+            (let ((colours (leesbaar-theme-colours theme face)))
               (when colours
-                (let ((readable (heks/readable-color (car colours) (cdr colours)
+                (let ((readable (leesbaar-readable-color (car colours) (cdr colours)
                                                      (car body))))
                   (unless (equal readable (car colours))
                     (setq heks-contrast--repainted (1+ heks-contrast--repainted))
                     (message "  fix  %-44s %s is %s on %s, repainted %s"
                              (format "%s: %s" theme face) (car colours)
-                             (format "%.2f:1" (heks/contrast-ratio (car colours) (cdr colours)))
+                             (format "%.2f:1" (leesbaar-contrast (car colours) (cdr colours)))
                              (cdr colours) readable))
                   (heks-contrast--check (format "%s: %s" theme face)
                                         readable (cdr colours)
@@ -276,7 +243,7 @@ readable in the editor."
           ;; The separators are this configuration's own colour: the
           ;; palette's background and foreground blended by
           ;; `heks/window-divider-contrast' (`heks/window-divider-color').
-          (let ((divider (heks/blend-colors (cdr body) (car body)
+          (let ((divider (leesbaar-blend (cdr body) (car body)
                                             heks/window-divider-contrast)))
             (heks-contrast--check (format "%s: the separators" theme)
                                   divider (cdr body) heks-contrast--divider-ratio))))
