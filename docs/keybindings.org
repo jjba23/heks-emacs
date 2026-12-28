@@ -700,7 +700,7 @@ in every other topic.
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
 | ~C-c v C~ | ~heks/fold-close-all~ | every fold | emacs-core.el |
-| ~C-c v D~ | ~heks/duplicates-report~ | the code this project writes more than once | emacs-core.el |
+| ~C-c v D~ | ~tweeling-report~ | the code this project writes more than once | emacs-core.el |
 | ~C-c v O~ | ~heks/fold-open-recursive~ | this fold and everything under it | emacs-core.el |
 | ~C-c v c~ | ~heks/fold-close~ | this fold | emacs-core.el |
 | ~C-c v d~ | ~highlight-compare-buffers~ | two buffers, compared | emacs-core.el |

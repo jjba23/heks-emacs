@@ -1242,7 +1242,7 @@ in the window."
          ("C-c v t" . heks/fold-toggle)
          ("C-c v d" . highlight-compare-buffers)
          ;; A comparison of a project with itself: what it writes twice.
-         ("C-c v D" . heks/duplicates-report)
+         ("C-c v D" . tweeling-report)
          ;; Emacs itself: the libraries it is made of, and the parentheses
          ;; that hold a file together.
          ("C-c l d" . toggle-debug-on-error)

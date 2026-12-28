@@ -1536,6 +1536,12 @@
 			 :type git :protocol https :inherit t :depth
 			 treeless :ref
 			 "cc1003b730a3167b972cc8400dffe19be7988fc7"))
+ (tweeling :source "elpaca-menu-lock-file" :recipe
+	   (:source "User Declaration" :package "tweeling" :id
+		    tweeling :host github :repo "jjba23/tweeling.el"
+		    :branch "main" :type git :protocol https :inherit
+		    t :depth treeless :ref
+		    "64dee3c0ddc1fd47c570848db3f45c2365b70406"))
  (typescript-mode :source "elpaca-menu-lock-file" :recipe
 		  (:package "typescript-mode" :fetcher github :repo
 			    "emacs-typescript/typescript.el" :files
