@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.65.0 (2026-12-28)
+
+*** Changed
+
+- The golden harness is [[https://github.com/jjba23/drukproef.el][drukproef.el]], a package of its own: comparing a rendering with the page it produced last time, the lines that differ, a fixture skipped with its reason, and the verdict a batch script exits on.  What stays here is the fixtures and the renderers they go through; `maak golden` reports 5 matched, and `maak golden-update` writes with `DRUKPROEF_UPDATE=1`.  The package is declared in `dev-tools.el` and pinned in the lock.
+
 ** v1.64.0 (2026-12-28)
 
 *** Changed
