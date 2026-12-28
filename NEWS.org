@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.66.1 (2026-12-28)
+
+*** Changed
+
+- The fleet screen is `repodetails.el` v0.4.1: the settings and their defaults are unchanged, the package no longer names onefetch in its summary, keywords, commentary or docstrings, and its readme now describes the screen with a picture of a fleet. The lock pins 012042c, the module purpose and key descriptions say what a repository has become, and the installed package is rebuilt from 0.4.1.
+
 ** v1.66.0 (2026-12-28)
 
 *** Changed
