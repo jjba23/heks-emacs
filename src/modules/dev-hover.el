@@ -26,7 +26,7 @@
 ;;; Code:
 
 (use-package loep
-  :ensure (:host github :repo "jjba23/loep.el" :branch "main")
+  :ensure (:host github :repo "jjba23/loep.el" :branch "trunk")
   :demand t)
 
 (keymap-set global-map "C-c i H" #'loep-mode)

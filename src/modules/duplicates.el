@@ -25,7 +25,7 @@
 ;;; Code:
 
 (use-package tweeling
-  :ensure (:host github :repo "jjba23/tweeling.el" :branch "main")
+  :ensure (:host github :repo "jjba23/tweeling.el" :branch "trunk")
   :demand t)
 
 (provide 'heks/duplicates)
