@@ -41,7 +41,7 @@ modules that use them do more than load.
 | ~fd~ | dired and search | directories are listed by find(1) instead |
 | ~aspell~ | proofreading | spell checking is off |
 | ~git~ | git, the project and onefetch | there is no history, no diff and no repository screen |
-| ~gh~ | github-repo | the repository settings cannot be captured, applied or verified |
+| ~gh~ | git and gh-styr | Forge has no GitHub token, and gh-styr can say nothing about a repository |
 | ~guile~ | guile | there is no Geiser REPL and no Guix |
 | ~guild~ | guile | the Scheme compiler backend cannot check a file |
 | ~sift~ | sift | the Scheme formatter, lint and drift tools are off |

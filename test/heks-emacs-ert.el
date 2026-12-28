@@ -58,7 +58,7 @@
   (load (expand-file-name (format "modules/%s.el" name) heks-ert--source) nil t))
 
 (dolist (module '("markdown" "live" "render" "import" "present" "heks-emacs" "emacs-core"
-                 "notes" "notes-graph" "notes-auto" "contacts" "bookmarks" "agenda" "dev-langs" "dev-tools" "dev-flymake" "dev-formats" "dev-kubernetes" "dev-folding" "dev-project" "dev-hover" "dev-docstring" "openapi" "http" "db" "sift" "duplicates" "shell" "guile" "rust" "elixir" "theme" "ui" "ai" "github-repo" "onefetch"))
+                 "notes" "notes-graph" "notes-auto" "contacts" "bookmarks" "agenda" "dev-langs" "dev-tools" "dev-flymake" "dev-formats" "dev-kubernetes" "dev-folding" "dev-project" "dev-hover" "dev-docstring" "openapi" "http" "db" "sift" "duplicates" "shell" "guile" "rust" "elixir" "theme" "ui" "ai" "gh-styr" "onefetch"))
   (heks-ert--module module))
 
 (defconst heks-ert--transient-loaded-by-modules (featurep 'transient)

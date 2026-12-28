@@ -271,7 +271,7 @@ should have loaded and did not fails the build."
                            emacs-core
                            irc
                            git
-                           github-repo
+                           gh-styr
                            go
                            guile
                            help

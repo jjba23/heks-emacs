@@ -102,8 +102,8 @@ between this and the tag before it.")
     (:module git
      :purpose "Git, through Magit, with delta drawing its diffs."
      :topics ())
-    (:module github-repo
-     :purpose "A GitHub repository's settings, captured, applied and verified."
+    (:module gh-styr
+     :purpose "A GitHub repository's settings, declared in Scheme and applied by gh-styr."
      :topics ())
     (:module go
      :purpose "Go, through go-mode."

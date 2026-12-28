@@ -273,7 +273,7 @@ The configuration is only half of it; the other half is written down:
 | [[file:docs/debugging.org][docs/debugging.org]]     | Debugging Guile and Artanis, C with GTK 4, and Kotlin, Java and Maven: the keys, the settings, and what to do when a session does not attach    |
 | [[file:docs/notes.org][docs/notes.org]]         | The whole note-taking system: the philosophy, the layout, every file format, each workflow, index pages, syncing, setup, tweaking and an FAQ |
 | [[file:docs/gnus.org][docs/gnus.org]]          | How mail and news are set up with Gnus in this configuration                                                                                 |
-| [[file:docs/github-repo.org][docs/github-repo.org]]   | The GitHub repository settings as a spec, and the three commands that capture, apply and verify them                                         |
+| [[file:docs/gh-styr.org][docs/gh-styr.org]]         | A GitHub repository's settings as a file in Scheme, and the one command that runs gh-styr on it                                               |
 | [[file:NEWS.org][NEWS.org]]               | The changelog: what arrived, what changed and what was removed, per release                                                                  |
 | [[file:docs/installation.org][docs/installation.org]]  | Requirements, the two ways to install, the first start, a five-minute tour and what to do when something is not right                        |
 | [[file:docs/emacs.org][docs/emacs.org]]        | Building Emacs yourself: the checkout, the dependencies, the configure flags, the rebuild loop, and what breaks when a library moves ahead |

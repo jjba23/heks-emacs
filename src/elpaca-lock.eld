@@ -64,12 +64,6 @@
 		      :type git :protocol https :inherit t :depth
 		      treeless :ref
 		      "dc325520c1202463a0f05d4ece1644109830fef4"))
- (bestek :source "elpaca-menu-lock-file" :recipe
-	 (:source "User Declaration" :package "bestek" :id bestek
-		  :host github :repo "jjba23/bestek.el" :branch
-		  "trunk" :type git :protocol https :inherit t :depth
-		  treeless :ref
-		  "9a6baaa6dcf64134a49da59e60fb5ad0d0982be3"))
  (bragi :source "elpaca-menu-lock-file" :recipe
 	(:source "elpaca-menu-lock-file" :package "bragi" :id bragi
 		 :host github :repo "jjba23/bragi.el" :branch "main"

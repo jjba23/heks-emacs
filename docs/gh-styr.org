@@ -1,0 +1,87 @@
+#+title: gh-styr -- a GitHub repository's settings, declared once
+#+subtitle: the file, the five commands, and what runs where
+#+author: Josep Bigorra
+#+options: toc:2
+
+[[https://github.com/jjba23/gh-styr][gh-styr]] is a program of its own, written in GNU Guile Scheme: it reads a
+Scheme file that says what each GitHub repository should look like -- its
+description and topics, the merge buttons it offers, the features it leaves
+on, the analysis it runs, the ruleset that guards its default branch --
+compares that with what the forge actually holds, and applies the difference.
+
+This configuration runs it and does nothing else with repositories: what used
+to be a spec in Emacs Lisp and a tool to apply it through `gh' is that program
+now.
+
+* Running it
+
+=M-x heks/gh-styr= asks for one of the five commands and runs it:
+
+| Command   | What it does                                                   |
+|-----------+----------------------------------------------------------------|
+| =plan=    | what =apply= would change, and nothing is changed               |
+| =apply=   | make each repository the file names match the file              |
+| =check=   | exit 1 when one of them has drifted -- what a pipeline asks     |
+| =fetch=   | write every repository the account can see as a file            |
+| =gui=     | the same comparison in a GTK 4 window                           |
+
+A run is a `compile' buffer like every other build in this configuration, so
+=C-c ! n= walks what it said and =g= runs it again.
+
+* Where it runs
+
+=heks/gh-styr-directory= is the gh-styr checkout -- =~/Hacking/gh-styr= by
+default -- and =heks/gh-styr-config= is the file it reads, the account's own
+snapshot by default (=examples/jjba23.scm= in that checkout).
+
+The program is not installed on the PATH: it runs from its checkout, in the
+Guile environment its =channels.scm= pins, because that is where it finds the
+libraries it reads its own configuration with:
+
+#+begin_src shell
+cd ~/Hacking/gh-styr
+guix time-machine -C channels.scm -- shell -m manifest.scm -- \
+     ./bin/gh-styr plan --config ~/Hacking/gh-styr/examples/jjba23.scm
+#+end_src
+
+That is the command =M-x heks/gh-styr= runs, on the file it is given.
+
+* The file
+
+The configuration is a Scheme file loaded by the program, so it starts by
+importing the language, and =repos!= is the whole of it:
+
+#+begin_src scheme
+(use-modules (gh-styr config))
+
+(repos!
+ (defaults
+  #:owner "jjba23"
+  #:has-wiki? #f
+  #:merge-methods '(squash rebase)
+  #:delete-branch-on-merge? #t)
+
+ (repository "gh-styr"
+   #:description "Declarative GitHub repository configuration in Lisp (GNU Guile Scheme)"
+   #:topics '("guile" "scheme" "lisp" "github")))
+#+end_src
+
+A key written there is a key the program manages; a key deleted from it is a
+key left as it is on the forge; and a repository that is not named is not
+touched at all.  =gh-styr fetch= writes the whole file from what the account
+can see, which is how the snapshot of every repository of mine is kept.
+
+* What it needs
+
+~gh~, installed and signed in (=gh auth login=): the token stays where =gh=
+keeps it and the program never holds one.  ~guix~, for the environment the
+checkout pins.  The GTK 4 window needs ~guile-g-golf~, GTK 4 and
+gobject-introspection, which the same environment provides.
+
+* Notes
+
+- A repository that does not exist is an error, not something gh-styr
+  creates: it configures repositories, and =gh repo create= is one line away.
+- A key the program does not know, a topic that is not lowercase, a boolean
+  that is the string ="true"=: each is an error that names the key, before a
+  single request is sent.
