@@ -1235,7 +1235,7 @@
 		       repodetails :host github :repo
 		       "jjba23/repodetails.el" :branch "trunk" :type
 		       git :protocol https :inherit t :depth treeless :ref
-		       "c3d55c7c18e8c119334bb5d22cd4d3706bbaa973"))
+		       "012042c873dae5c8159b9f1d66fff2178368c61b"))
  (request :source "elpaca-menu-lock-file" :recipe
 	  (:package "request" :repo "tkf/emacs-request" :fetcher
 		    github :files ("request.el") :source

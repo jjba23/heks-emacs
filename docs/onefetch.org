@@ -1,4 +1,4 @@
-#+title: onefetch -- every repository, as onefetch describes it
+#+title: onefetch -- every repository, and what it has become
 #+subtitle: the fleet screen, and the screen of one repository
 #+author: Josep Bigorra
 #+options: toc:2

@@ -160,7 +160,7 @@ between this and the tag before it.")
      :purpose "A fretboard to write a chord on, and orpheus over MPD to play it."
      :topics ())
     (:module onefetch
-     :purpose "A repository as onefetch describes it."
+     :purpose "Every repository, and what it has become."
      :topics ("w"))
     (:module openapi
      :purpose "An OpenAPI specification: read, checked, and the request it describes."
