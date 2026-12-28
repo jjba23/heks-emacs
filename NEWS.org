@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.59.0 (2026-12-28)
+
+*** Changed
+
+- Two modules became packages of their own. The hover popup is `loep.el` (https://github.com/jjba23/loep.el) and the clone finder is `tweeling.el` (https://github.com/jjba23/tweeling.el): what is left in `dev-hover.el` and `duplicates.el` is the `use-package` form, the keys and the paragraph saying where the code went, the settings are the packages' own `defcustom`s, and the three hover tests and the eleven duplicate ones moved with the code (`maak test` runs 461 now). The keys are unchanged -- `C-c i H`, `C-c i D`, `C-c i n`, `C-c i p` and `C-c v D` -- and point at the packages' commands; `docs/keybindings.org` says so. `docs/development.org` now carries the procedure for the next one (*Extracting a package*): the skeleton, the no-`heks/` rule, and the order that keeps the lock honest.
+
 ** v1.58.1 (2026-12-27)
 
 *** Changed
