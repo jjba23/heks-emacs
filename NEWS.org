@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.60.0 (2026-12-28)
+
+*** Changed
+
+- The GitHub repository settings tool is `bestek.el` (https://github.com/jjba23/bestek.el), a package of its own: capture, apply, verify and the two batch commands, with the six tests that came with them.  What stays in `github-repo.el` is the spec -- `heks/github-repo-spec` is what `bestek-spec` is given, and `heks/github-repo-specs` is an alias of `bestek-specs` -- so the house style is still this configuration's to say.  `docs/github-repo.org` names the package and its commands.  `maak test` runs 455 now.
+
 ** v1.59.1 (2026-12-28)
 
 *** Changed
