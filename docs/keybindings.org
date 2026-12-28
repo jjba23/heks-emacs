@@ -456,17 +456,17 @@ in every other topic.
 
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
-| ~C-c d E~ | ~heks/db-er-diagram~ | the foreign keys as a diagram | db.el |
-| ~C-c d R~ | ~heks/db-refresh-schema~ | read the schema again | db.el |
-| ~C-c d c~ | ~heks/db-connect~ | choose the connection | db.el |
-| ~C-c d d~ | ~heks/db-menu-open~ | the database menu | db.el |
-| ~C-c d e~ | ~heks/db-explain~ | explain the statement | db.el |
-| ~C-c d h~ | ~heks/db-history~ | run a statement of the history again | db.el |
+| ~C-c d E~ | ~rooster-er-diagram~ | the foreign keys as a diagram | db.el |
+| ~C-c d R~ | ~rooster-refresh-schema~ | read the schema again | db.el |
+| ~C-c d c~ | ~rooster-connect~ | choose the connection | db.el |
+| ~C-c d d~ | ~rooster-menu-open~ | the database menu | db.el |
+| ~C-c d e~ | ~rooster-explain~ | explain the statement | db.el |
+| ~C-c d h~ | ~rooster-history~ | run a statement of the history again | db.el |
 | ~C-c d m~ | ~heks/mongosh~ | the MongoDB shell | emacs-core.el |
 | ~C-c d p~ | ~heks/sql-postgres~ | a PostgreSQL prompt | emacs-core.el |
-| ~C-c d r~ | ~heks/db-run~ | run the statement at point | db.el |
-| ~C-c d s~ | ~heks/db-schema~ | the schema: tables or collections | db.el |
-| ~C-c d t~ | ~heks/db-table-select~ | SELECT from a table | db.el |
+| ~C-c d r~ | ~rooster-run~ | run the statement at point | db.el |
+| ~C-c d s~ | ~rooster-schema~ | the schema: tables or collections | db.el |
+| ~C-c d t~ | ~rooster-table-select~ | SELECT from a table | db.el |
 
 ** ~C-c e~ environment: direnv
 

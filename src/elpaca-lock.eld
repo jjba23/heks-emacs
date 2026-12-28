@@ -1230,6 +1230,12 @@
 		    "elpaca-menu-lock-file" :id ripgrep :type git
 		    :protocol https :inherit t :depth treeless :ref
 		    "b6bd5beb0c11348f1afd9486cbb451d0d2e3c45a"))
+ (rooster :source "elpaca-menu-lock-file" :recipe
+	  (:source "User Declaration" :package "rooster" :id rooster
+		   :host github :repo "jjba23/rooster.el" :branch
+		   "trunk" :type git :protocol https :inherit t :depth
+		   treeless :ref
+		   "5fe3656dc62d77c7221f91eb1882a8d243f4613d"))
  (rose-pine :source "elpaca-menu-lock-file" :recipe
 	    (:source "elpaca-menu-lock-file" :package "rose-pine" :id
 		     rose-pine :host github :repo

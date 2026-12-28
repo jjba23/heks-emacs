@@ -5983,125 +5983,31 @@ note's major mode before its hooks ran."
     (should (equal (mapcar #'car choices) '("GET /pets — List" "POST /pets")))
     (should (equal (plist-get (cdr (car choices)) :method) "get"))))
 
-;;
-;; Databases: PostgreSQL and MongoDB, queried and read as grids and charts.
-;;
 
-(ert-deftest heks/db/csv-is-read-with-quotes-and-newlines ()
-  (should (equal (heks/db-parse-csv "a,b\n1,\"x,\"\"y\"\"\nz\"\n2,\n")
-                 '(("a" "b") ("1" "x,\"y\"\nz") ("2" ""))))
-  (should (equal (heks/db-parse-csv "") nil)))
 
-(ert-deftest heks/db/documents-become-a-grid-of-their-flattened-keys ()
-  (let ((grid (heks/db-documents-grid
-               (concat "[{\"a\":1,\"b\":{\"c\":2},\"d\":[1,2],\"t\":{\"$date\":\"x\"}},"
-                       "{\"a\":2}]"))))
-    (should (equal (car grid) '("a" "b.c" "d" "t")))
-    (should (equal (cdr grid) '(("1" "2" "[1,2]" "x") ("2" "" "" "")))))
-  (should (equal (heks/db-documents-grid "3") '(("value") ("3")))))
 
-(ert-deftest heks/db/a-select-without-a-limit-gets-one ()
-  (should (equal (heks/db-limited "select * from t;" 50)
-                 "SELECT * FROM (select * from t) AS heks_q LIMIT 50"))
-  (should (equal (heks/db-limited "with a as (select 1) select * from a" 5)
-                 "SELECT * FROM (with a as (select 1) select * from a) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "select 1 limit 3;" 50) "select 1 limit 3;"))
-  (should (equal (heks/db-limited "update t set a = 1" 50) "update t set a = 1")))
 
-(ert-deftest heks/db/a-statement-that-destroys-rows-is-dangerous ()
-  (dolist (sql '("DELETE FROM t" "update t set a=1" "drop table x" "TRUNCATE t"
-                 "-- hi\ndelete from t"))
-    (should (heks/db-dangerous-p sql)))
-  (dolist (sql '("select 1" "delete from t where id = 1" "update t set a=1 where b=2"))
-    (should-not (heks/db-dangerous-p sql))))
 
-(ert-deftest heks/db/the-statement-at-point-is-the-paragraph-around-it ()
-  (with-temp-buffer
-    (insert "select 1;\n\nselect 2\nfrom t;\n\nselect 3")
-    (goto-char (point-min))
-    (search-forward "from")
-    (should (equal (heks/db-statement-at-point) "select 2\nfrom t;"))
-    (let ((transient-mark-mode t))
-      (set-mark (point-min)) (goto-char 9) (activate-mark)
-      (should (equal (heks/db-statement-at-point) "select 1")))))
 
-(ert-deftest heks/db/a-chart-is-drawn-in-proportion ()
-  (let* ((text (heks/db-chart-text '("k" "n") '(("a" "10") ("b" "5") ("c" "x")) 0 1 20))
-         (lines (split-string text "\n" t)))
-    (should (= (length lines) 2))
-    (should (string-match-p (concat "^a +│ " (make-string 20 ?█) " 10$") (car lines)))
-    (should (string-match-p (concat "^b +│ " (make-string 10 ?█) " 5$") (cadr lines)))))
 
-(ert-deftest heks/db/the-schema-offers-tables-and-their-columns ()
-  (let ((cache (make-hash-table :test #'equal)))
-    (puthash "users" '("id" "email") cache)
-    (puthash "orders" '("id" "user_id") cache)
-    (should (equal (heks/db--names cache) '("email" "id" "orders" "user_id" "users")))
-    (should (equal (heks/db--columns-of "users" cache) '("id" "email")))
-    (should-not (heks/db--columns-of "nowhere" cache))
-    (should (equal (heks/db--alias-table "u" "select * from users u join orders o on o.user_id = u.id")
-                   "users"))
-    (should (equal (heks/db--alias-table "o" "select * from users u join orders AS o on 1")
-                   "orders"))
-    (should-not (heks/db--alias-table "x" "select * from users u"))))
 
-(ert-deftest heks/db/a-diagram-draws-each-foreign-key-from-parent-to-child ()
-  (should (equal (heks/db-er-mermaid '(("public.orders" "users" "orders_user_fk")))
-                 "erDiagram\n    users ||--o{ public_orders : orders_user_fk\n")))
 
-(ert-deftest heks/db/a-mongo-cursor-is-read-whole ()
-  (should (equal (heks/db--mongo-script "db.a.find({x: 1});" 10) "db.a.find({x: 1}).limit(10).toArray()"))
-  (should (equal (heks/db--mongo-script "db.a.find().limit(2)" 10) "db.a.find().limit(2).toArray()"))
-  (should (equal (heks/db--mongo-script "db.a.aggregate([])" 10) "db.a.aggregate([]).toArray()"))
-  (should (equal (heks/db--mongo-script "db.a.countDocuments()" 10) "db.a.countDocuments()"))
-  (should (equal (heks/db--mongo-script "1 + 1" 10) "1 + 1")))
 
-(ert-deftest heks/db/the-bars-of-a-svg-chart-are-in-proportion ()
-  (require 'svg)
-  (let* ((text (with-temp-buffer
-                 (svg-print (heks/db-chart-svg '(("a" "10") ("b" "5") ("c" "7")) 0 1 "bar"))
-                 (buffer-string)))
-         (heights (mapcar #'string-to-number
-                          (let ((found nil) (start 0))
-                            (while (string-match "<rect[^>]*height=\"\\([0-9.]+\\)\"" text start)
-                              (push (match-string 1 text) found)
-                              (setq start (match-end 0)))
-                            (nreverse found)))))
-    (should (= (length heights) 3))
-    (should (< (abs (- (nth 1 heights) (/ (nth 0 heights) 2))) 1))
-    (should (< (abs (- (nth 2 heights) (* 0.7 (nth 0 heights)))) 1))))
 
-(ert-deftest heks/db/a-grid-is-displayed-and-sorted-by-number ()
-  (let ((buffer (heks/db--show "t" '("name" "n") '(("a" "10") ("b" "9") ("c" "100")) nil nil)))
-    (with-current-buffer buffer
-      (tabulated-list-sort 1)
-      (should (equal (mapcar (lambda (entry) (aref (cadr entry) 0)) tabulated-list-entries)
-                     '("b" "a" "c")))
-      (should (string-match-p "3 rows" mode-name)))
-    (kill-buffer buffer)))
 
-(ert-deftest heks/db/a-process-gets-its-input-on-stdin-and-answers-asynchronously ()
-  (let ((answer nil))
-    (heks/db--spawn '("cat") nil "hello" (lambda (result) (setq answer result)))
-    (let ((deadline (+ (float-time) 5)))
-      (while (and (not answer) (< (float-time) deadline))
-        (accept-process-output nil 0.1)))
-    (should (equal (plist-get answer :output) "hello"))
-    (should (= (plist-get answer :status) 0))))
 
-(ert-deftest heks/db/no-secret-is-on-the-command-line ()
-  (let ((conn '(:type postgres :uri "postgresql://me@db.test/app" :read-only t)))
-    (should (equal (heks/db-psql-arguments conn)
-                   '("psql" "--no-psqlrc" "--csv" "--pset=pager=off" "--pset=null=∅"
-                     "--set=ON_ERROR_STOP=1" "--dbname=postgresql://me@db.test/app" "-f" "-")))
-    (should (member "PGOPTIONS=-c default_transaction_read_only=on"
-                    (heks/db--environment conn)))
-    (should-not (member "PGOPTIONS=-c default_transaction_read_only=on"
-                        (heks/db--environment '(:type postgres))))
-    (let ((arguments (heks/db-mongo-arguments '(:type mongo :uri "mongodb://h/x") "db.a.find()")))
-      (should (equal (seq-take arguments 4)
-                     '("mongosh" "--quiet" "--json=relaxed" "mongodb://h/x")))
-      (should (string-match-p "db\\.a\\.find()" (car (last arguments)))))))
+
+
+
+
+
+
+
+
+
+
+
+
 
 ;;
 ;; The HTTP playground: history, saved requests, response tools, chaining, smoke.
@@ -6274,33 +6180,11 @@ note's major mode before its hooks ran."
       (delete-process server)
       (when (get-buffer "*HTTP smoke*") (kill-buffer "*HTTP smoke*")))))
 
-(ert-deftest heks/db/the-history-remembers-a-statement-once-per-project-newest-first ()
-  (let ((heks/db--history (make-hash-table :test #'equal))
-        (heks/db-history-size 2)
-        (default-directory temporary-file-directory)
-        (local '(:name "local" :type postgres)))
-    (heks/db--remember local "select 1")
-    (heks/db--remember local "select 2")
-    (heks/db--remember local "select 1")
-    (should (equal (mapcar (lambda (entry) (plist-get entry :code)) (heks/db--entries))
-                   '("select 1" "select 2")))
-    (heks/db--remember local "select 3")
-    (should (equal (mapcar (lambda (entry) (plist-get entry :code)) (heks/db--entries))
-                   '("select 3" "select 1")))
-    (let ((default-directory (file-name-as-directory (expand-file-name "elsewhere" temporary-file-directory))))
-      (should-not (heks/db--entries)))))
 
-(ert-deftest heks/db/a-grid-is-narrowed-by-a-regexp-over-the-whole-row ()
-  (let ((rows '(("ann" "paris") ("bob" "oslo") ("cy" "Paris")))
-        (entries '((1 ["ann" "paris"]) (2 ["bob" "oslo"]) (3 ["cy" "Paris"]))))
-    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "paris")) '(1 3)))
-    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "^bob")) '(2)))
-    (should (equal (mapcar #'car (heks/db--filter-entries entries rows "")) '(1 2 3)))))
 
-(ert-deftest heks/db/a-table-name-is-split-into-schema-and-table ()
-  (should (equal (heks/db--split-name "users") '("public" . "users")))
-  (should (equal (heks/db--split-name "sales.orders") '("sales" . "orders")))
-  (should (equal (heks/db--split-name "\"My Schema\".\"T\"") '("My Schema" . "T"))))
+
+
+
 
 (ert-deftest heks/menus/the-modules-do-not-load-transient ()
   "Reading a module must not load `transient', only a menu may need it.
@@ -6318,229 +6202,53 @@ logged rather than shown at every start."
 
 (ert-deftest heks/menus/the-transient-menus-are-defined ()
   (require 'transient)
-  (dolist (menu '(heks/db-menu heks/http-response-menu heks/openapi-http-menu))
+  (dolist (menu '(heks/http-response-menu heks/openapi-http-menu))
     (should (fboundp menu)))
   (should (string-match-p "no environment" (heks/openapi--menu-title))))
 
 ;;
-;; Highlighting, SQLite, scripts, and curl in and out.
+;; Highlighting and curl in and out.
 ;;
-
-(ert-deftest heks/db/a-cell-is-coloured-by-what-it-holds ()
-  (should (eq (heks/db--cell-face "∅") 'shadow))
-  (should (eq (heks/db--cell-face "t") 'font-lock-keyword-face))
-  (should (eq (heks/db--cell-face "-12.5") 'font-lock-constant-face))
-  (should (eq (heks/db--cell-face "2026-12-10 14:03:00+01") 'font-lock-type-face))
-  (should (eq (heks/db--cell-face "123e4567-e89b-12d3-a456-426614174000") 'shadow))
-  (should (eq (heks/db--cell-face "{\"a\":1}") 'font-lock-string-face))
-  (should-not (heks/db--cell-face "plain"))
-  (should (equal (get-text-property 0 'face (heks/db--display "∅")) 'shadow))
-  (should-not (heks/db--numeric-column-p '(("∅") ("")) 0))
-  (should (heks/db--numeric-column-p '(("1") ("∅") ("2")) 0))
-  (should (equal (heks/db--csv-encode '("a") '(("∅") ("x,y"))) "a\n\n\"x,y\"\n")))
-
-(ert-deftest heks/db/sqlite-is-run-by-its-own-program-and-a-connection-says-which ()
-  (should (equal (heks/db-sqlite-arguments '(:type sqlite :file "/tmp/x.db" :read-only t))
-                 '("sqlite3" "-bail" "-csv" "-header" "-nullvalue" "∅" "-readonly" "/tmp/x.db")))
-  (should-error (heks/db-sqlite-arguments '(:type sqlite)) :type 'user-error)
-  (let ((heks/db-connections '(("pg" :type postgres :uri "u")
-                               ("lite" :type sqlite :file "/tmp/x.db")
-                               ("m" :type mongo :uri "mongodb://h")))
-        (heks/db--adhoc nil))
-    (with-temp-buffer
-      (sql-mode)
-      (should (equal (plist-get (heks/db--connection) :name) "pg"))
-      (setq heks/db--choice "lite")
-      (should (eq (plist-get (heks/db--connection) :type) 'sqlite))
-      (heks/db--open-sqlite "/tmp/y.db")
-      (should (equal (plist-get (heks/db--connection) :file) "/tmp/y.db"))
-      (should (eq (plist-get (heks/db--connection) :type) 'sqlite)))
-    (with-temp-buffer
-      (js-mode)
-      (should (equal (plist-get (heks/db--connection) :name) "m")))))
-
-(ert-deftest heks/db/sqlite-answers-a-grid-with-its-nulls-marked-and-has-a-schema ()
-  (skip-unless (executable-find "sqlite3"))
-  (let* ((file (make-temp-file "heks-ert-" nil ".db"))
-         (connection (list :name "t" :type 'sqlite :file file))
-         (ask (lambda (code)
-                (let ((answer nil))
-                  (heks/db--query connection code (lambda (&rest result) (setq answer (or result 'none))) t)
-                  (let ((deadline (+ (float-time) 8)))
-                    (while (and (not answer) (< (float-time) deadline))
-                      (accept-process-output nil 0.1)))
-                  answer))))
-    (unwind-protect
-        (progn
-          (funcall ask "create table t(a integer primary key, b text); insert into t values (1,'x'),(2,NULL);")
-          (should (equal (seq-take (funcall ask "select * from t order by a") 2)
-                         '(("a" "b") (("1" "x") ("2" "∅")))))
-          (should (equal (seq-take (funcall ask (heks/db--script 'sqlite "create table u(z); select * from t;")) 2)
-                         '(("a" "b") (("1" "x") ("2" "∅")))))
-          (should (equal (nth 1 (funcall ask (heks/db--sql-for connection 'tables)))
-                         '(("main" "t" "table") ("main" "u" "table"))))
-          (should (equal (car (nth 1 (funcall ask (heks/db--sql-for connection 'columns "main" "t"))))
-                         '("0" "a" "INTEGER" "" "" "PK")))
-          (should (member '("main" "t" "b") (nth 1 (funcall ask (heks/db--sql-for connection 'names)))))
-          (should (string-match-p "SCAN" (mapconcat #'identity (mapcar #'car (nth 1 (funcall ask "explain query plan select * from t where b = 'x'"))) "\n"))))
-      (delete-file file))))
-
-(ert-deftest heks/db/a-script-shows-only-the-answer-of-its-last-statement ()
-  (should (equal (heks/db--script 'sqlite "create table a(x); insert into a values(1); select * from a;")
-                 ".output /dev/null\ncreate table a(x);\ninsert into a values(1);\n.output stdout\nselect * from a;\n"))
-  (should (equal (heks/db--script 'postgres "begin; select 1")
-                 "\\o /dev/null\nbegin;\n\\o\nselect 1;\n"))
-  (should (equal (heks/db--script 'sqlite "select 1;") "select 1;"))
-  (should (equal (heks/db--script 'mongo "a; b") "a; b")))
-
-(ert-deftest heks/db/a-script-is-split-where-the-semicolons-are-statements ()
-  (should (equal (heks/db--statements "select 1; select ';' as x;") '("select 1" "select ';' as x")))
-  (should (equal (heks/db--statements "select 'it''s; ok', \"a;b\" from t") '("select 'it''s; ok', \"a;b\" from t")))
-  (should (equal (heks/db--statements "select E'it\\'s; ok'; select 2") '("select E'it\\'s; ok'" "select 2")))
-  (should (equal (heks/db--statements "create function f() returns int as $$ select 1; select 2 $$ language sql; select f()")
-                 '("create function f() returns int as $$ select 1; select 2 $$ language sql" "select f()")))
-  (should (equal (heks/db--statements "do $fn$ begin; end $fn$; select $1") '("do $fn$ begin; end $fn$" "select $1")))
-  (should (equal (heks/db--statements "select 1 -- a;b\n; select 2 /* ; */ ;") '("select 1 -- a;b" "select 2 /* ; */")))
-  (should (equal (heks/db--statements "select 1; -- done") '("select 1")))
-  (should-not (heks/db--statements "  ;; -- nothing\n")))
-
-(ert-deftest heks/db/a-script-keeps-a-semicolon-in-a-string-and-a-trailing-comment-out-of-the-way ()
-  (should (equal (heks/db--script 'postgres "select 'a;b' as x") "select 'a;b' as x"))
-  (should (equal (heks/db--script 'postgres "select 1 as a; select 2 as b; -- done")
-                 "\\o /dev/null\nselect 1 as a;\n\\o\nselect 2 as b;\n"))
-  (should (equal (heks/db--script 'postgres "select 1; select 2 -- last")
-                 "\\o /dev/null\nselect 1;\n\\o\nselect 2 -- last\n;\n")))
-
-(ert-deftest heks/db/a-select-is-limited-whatever-its-comments-and-kind ()
-  (should (equal (heks/db-limited "-- list\nselect * from t" 5)
-                 "SELECT * FROM (-- list\nselect * from t) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "/* c */ select * from t" 5)
-                 "SELECT * FROM (/* c */ select * from t) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "select * from t -- c" 5)
-                 "SELECT * FROM (select * from t -- c\n) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "table t" 5) "SELECT * FROM (table t) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "values (1)" 5) "SELECT * FROM (values (1)) AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "select ';'" 5) "SELECT * FROM (select ';') AS heks_q LIMIT 5"))
-  (should (equal (heks/db-limited "select id into temp x from t" 5) "select id into temp x from t"))
-  (should (equal (heks/db-limited "select 1; select 2" 5) "select 1; select 2")))
-
-(ert-deftest heks/db/the-tag-psql-prints-after-returned-rows-is-not-a-row ()
-  (should (equal (heks/db--split-tag '(("3" "z") ("INSERT 0 1")))
-                 '((("3" "z")) "INSERT 0 1")))
-  (should (equal (heks/db--split-tag '(("1") ("UPDATE 2"))) '((("1")) "UPDATE 2")))
-  (should (equal (heks/db--split-tag nil) '(nil nil)))
-  (should (equal (heks/db--split-tag '(("1") ("two"))) '((("1") ("two")) nil))))
-
-(ert-deftest heks/db/an-error-is-said-by-its-own-line-without-psqls-prefix ()
-  (should (equal (heks/db--error-summary "psql:<stdin>:1: ERROR:  relation \"x\" does not exist\nLINE 1: x\n  ^")
-                 "ERROR:  relation \"x\" does not exist"))
-  (should (equal (heks/db--error-summary
-                  (concat "psql: error: connection to server at \"h\", port 1 failed: could not initiate GSSAPI security context\n"
-                          "connection to server at \"h\", port 1 failed: FATAL:  database \"d\" does not exist"))
-                 "FATAL:  database \"d\" does not exist"))
-  (should (equal (heks/db--error-summary "Parse error near line 1: no such table: nope") "Parse error near line 1: no such table: nope"))
-  (should-not (string-match-p "psql:<stdin>" (heks/db--clean-error "psql:<stdin>:3: ERROR:  x"))))
-
-(ert-deftest heks/db/postgres-is-not-asked-for-kerberos-unless-the-user-says-so ()
-  (should (member "PGGSSENCMODE=disable" (heks/db--environment '(:type postgres))))
-  (should-not (heks/db--environment '(:type sqlite)))
-  (should-not (heks/db--environment '(:type mongo)))
-  (let ((process-environment (cons "PGGSSENCMODE=require" process-environment)))
-    (should-not (member "PGGSSENCMODE=disable" (heks/db--environment '(:type postgres))))))
-
-(ert-deftest heks/db/a-statement-is-called-by-its-comment-or-else-by-its-text ()
-  (should (equal (heks/db--title "-- the one I want\nselect 1") "the one I want"))
-  (should (equal (heks/db--title "/* top n */ select 1") "top n"))
-  (should (equal (heks/db--title "--\nselect\n  1 +   2") "select 1 + 2"))
-  (should (equal (heks/db--title "select\n  1 +   2") "select 1 + 2"))
-  (should (<= (length (heks/db--title (make-string 100 ?x))) 40)))
-
-(ert-deftest heks/db/a-name-is-quoted-when-sql-would-not-take-it-bare ()
-  (should (equal (heks/db--sql-ident "orders") "orders"))
-  (should (equal (heks/db--sql-ident "My Schema") "\"My Schema\""))
-  (should (equal (heks/db--sql-ident "Select") "\"Select\""))
-  (should (equal (heks/db--sql-ident "user") "\"user\""))
-  (should (equal (heks/db--sql-ident "order") "\"order\""))
-  (should (equal (heks/db--sql-ident "a\"b") "\"a\"\"b\"")))
-
-(ert-deftest heks/db/a-schema-qualified-name-completes-whole ()
-  (let* ((heks/db-connections '(("c" :type postgres :uri "u")))
-         (cache (make-hash-table :test #'equal))
-         (heks/db--caches (list (cons "c" cache))))
-    (puthash "customers" '("id" "name") cache)
-    (puthash "sales.orders" '("id" "customer_id") cache)
-    (puthash "\"My Schema\".\"Weird Name\"" '("id") cache)
-    (with-temp-buffer
-      (sql-mode)
-      (insert "select * from sales.o")
-      (let ((result (heks/db-completion-at-point)))
-        (should (= (nth 0 result) (1+ (string-match "sales" (buffer-string)))))
-        (should (member "sales.orders" (nth 2 result))))
-      (erase-buffer)
-      (insert "select c.na from customers c")
-      (goto-char (point-min)) (search-forward "c.na")
-      (should (equal (nth 2 (heks/db-completion-at-point)) '("id" "name"))))))
-
-(ert-deftest heks/db/a-mongosh-error-is-said-by-its-message-not-by-its-json ()
-  (should (equal (heks/db--error-summary
-                  (concat "{\n  \"errorLabelSet\": {},\n  \"errorResponse\": {\n    \"ok\": 0,\n"
-                          "    \"errmsg\": \"Unrecognized pipeline stage name: '$noSuchStage'\",\n    \"code\": 40324\n  }\n}"))
-                 "Unrecognized pipeline stage name: '$noSuchStage'"))
-  (should (equal (heks/db--error-summary
-                  "{\n  \"message\": \"foo is not defined\",\n  \"stack\": \"@(shell eval):242\\n ^\",\n  \"name\": \"ReferenceError\"\n}")
-                 "ReferenceError: foo is not defined"))
-  (should (equal (heks/db--error-summary "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:1")
-                 "MongoNetworkError: connect ECONNREFUSED 127.0.0.1:1")))
-
-(ert-deftest heks/db/a-password-in-a-uri-is-not-on-the-command-line ()
-  (let ((connection '(:type postgres :uri "postgresql://app:s%40ecret@db.test:5432/app?sslmode=require")))
-    (should (member "--dbname=postgresql://app@db.test:5432/app?sslmode=require"
-                    (heks/db-psql-arguments connection)))
-    (should-not (string-match-p "ecret" (string-join (heks/db-psql-arguments connection) " ")))
-    (should (member "PGPASSWORD=s@ecret" (heks/db--environment connection))))
-  (should (member "--dbname=postgresql://me@h/db"
-                  (heks/db-psql-arguments '(:type postgres :uri "postgresql://me@h/db"))))
-  (should-not (seq-some (lambda (entry) (string-prefix-p "PGPASSWORD" entry))
-                        (heks/db--environment '(:type postgres :uri "postgresql://me@h/db")))))
-
-(ert-deftest heks/db/a-script-is-dangerous-if-any-of-its-statements-is ()
-  (should (heks/db-dangerous-p "select 1; delete from t"))
-  (should (heks/db-dangerous-p "select 1;\ndrop table x;"))
-  (should-not (heks/db-dangerous-p "select 1; delete from t where a = 1;")))
 
 (defun heks-ert--face-at (position)
   "Return the faces of the character at POSITION as a list."
   (ensure-list (get-text-property position 'face)))
 
-(ert-deftest heks/db/sql-and-mongo-scripts-get-their-own-highlighting ()
-  (with-temp-buffer
-    (sql-mode)
-    (heks/db-setup)
-    (insert "select a::int, $1, data->>'k' from t returning x")
-    (font-lock-mode 1)
-    (font-lock-ensure)
-    (goto-char (point-min))
-    (search-forward "::")
-    (should (memq 'font-lock-type-face (heks-ert--face-at (point))))
-    (search-forward "$1")
-    (should (memq 'font-lock-variable-name-face (heks-ert--face-at (1- (point)))))
-    (search-forward "->>")
-    (should (memq 'font-lock-builtin-face (heks-ert--face-at (1- (point))))))
-  (with-temp-buffer
-    (js-mode)
-    (setq buffer-file-name "/tmp/heks-ert.mongo")
-    (heks/db-mongo-setup)
-    (insert "db.users.find({age: {$gt: ObjectId('x')}}); db.users.drop()")
-    (font-lock-mode 1)
-    (font-lock-ensure)
-    (goto-char (point-min))
-    (search-forward "$gt")
-    (should (memq 'font-lock-builtin-face (heks-ert--face-at (- (point) 2))))
-    (search-forward "ObjectId")
-    (should (memq 'font-lock-type-face (heks-ert--face-at (- (point) 2))))
-    (search-forward "drop")
-    (should (memq 'warning (heks-ert--face-at (- (point) 2))))
-    (set-buffer-modified-p nil)))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 (ert-deftest heks/http/a-request-file-is-highlighted-method-url-secret-and-body ()
   (with-temp-buffer
@@ -6589,13 +6297,7 @@ logged rather than shown at every start."
     (should (equal (funcall (heks/http--resolver nil) "AUTHORIZATION") "Bearer S"))
     (should-not (string-match-p "Bearer S" (heks/http-serialize (heks/http--saved-block request "x"))))))
 
-(ert-deftest heks/db/the-mongo-scripts-name-their-collection-and-destroy-nothing ()
-  (should (equal (heks/db--for-collection "db.getCollection(NAME).x()" "a\"b")
-                 "db.getCollection(\"a\\\"b\").x()"))
-  (dolist (code (list heks/db--fields-code heks/db--indexes-code))
-    (should-not (heks/db-dangerous-p (heks/db--for-collection code "c") 'mongo))
-    (should (string-match-p "db\\.getCollection(\"c\")" (heks/db--for-collection code "c")))
-    (should-not (let ((case-fold-search nil)) (string-match-p "NAME" (heks/db--for-collection code "c"))))))
+
 
 (unless (getenv "HEKS_ERT_NO_RUN")
   (ert-run-tests-batch-and-exit))
