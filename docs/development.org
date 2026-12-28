@@ -88,6 +88,63 @@ commit it has, which the message names along with the ~git -C ... checkout -B~
 that fixes it.  ~HEKS_PACKAGES_DRY=1~ asks those two questions and stops, and
 is how the guards are checked without paying for the update.
 
+** Extracting a package
+:PROPERTIES:
+:CUSTOM_ID: extracting-a-package
+:END:
+
+A module whose problem exists without this configuration belongs in a package
+of its own.  [[https://github.com/jjba23/bragi.el][bragi.el]] was this
+configuration's ~dev-docstring.el~ first, and what is left of that module is
+the ~use-package~ form, the settings, the keys and a paragraph saying where
+the code went.
+
+The name is a word and not a description, as the packages this configuration
+already depends on are: ~bragi.el~, ~veritas.el~, ~dagboek.el~,
+~tekengrootte.el~.  A stranger does not find a package by its name, so the
+sentence that names the problem is the first line of the header and the first
+paragraph of the README -- "mouse hover documentation, from whatever answers
+ElDoc" -- and the keywords carry the rest.  The file name is the prefix of
+every symbol the package defines.
+
+What the repository holds:
+
+- the ~.el~ file, with the ~lexical-binding~ cookie, SPDX MIT and the
+  copyright line, and a Commentary that says what and why: the module's
+  Commentary is the first draft.  No ~heks/~ survives in it -- ~grep -r heks/
+  <package>~ comes back empty -- so a setting of this configuration is a
+  ~defcustom~ of the package, an argument, or the caller's business;
+- a ~defgroup~, and a ~defcustom~ for each of those settings with the default
+  the configuration gave it;
+- the ERT group that covered the code, moved as it is: the tests in
+  ~test/heks-emacs-ert.el~ are named ~heks/<module>/...~, and that prefix is
+  what says which package inherits which test;
+- a README.org whose example runs as written, copied from a real invocation;
+- a tag, before anything in this repository names it.
+
+What stays here: the keys and their topic sentences, the ~use-package~ form
+with its recipe, the doctor rows, the module declaration, the page under
+~docs/~ that now names the package, and what is taste rather than mechanism --
+the palettes, the house repository settings, the floor a separator's contrast
+is held to.
+
+The order is the part that is easy to get wrong:
+
+1. the repository, the code, its tests and a tag;
+2. ~use-package~ with ~:ensure (:host github :repo "jjba23/<name>.el")~,
+   which is the whole of what is left of the module;
+3. ~maak lock-update~, so the package is in ~src/elpaca-lock.eld~ with a
+   ~:ref~: ~maak lock~ fails while a queued package is missing from it, and a
+   package the lock does not know resolves to whatever the menus serve;
+4. the module declaration's sentence and the page under ~docs/~: the entry in
+   ~NEWS.org~ is written when a version is cut, so what left is the commit
+   body's to say;
+5. ~maak check~, green, with nothing else in the commit.
+
+There is no task that generates a package.  This is done a handful of times,
+the list above is the whole of the procedure, and a generator is one more
+thing that has to be kept true to the list.
+
 The tests need nothing installed: the modules are loaded from ~src~ by name with
 ~use-package~ stubbed out, so what is tested is the code rather than whether a
 package happens to be present, and a test that needs something this machine does
