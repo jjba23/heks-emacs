@@ -4,24 +4,25 @@
 
 * What this is
 
-=github-repo.el= keeps a GitHub repository's configuration in version
-control, as a value of this configuration.  The settings of
-[[https://github.com/jjba23/symbanta][jjba23/symbanta]] are
-=heks/github-repo-spec= in =src/modules/github-repo.el=; applying that value
-to another repository makes the two match: merge settings, features, security
-features, Actions permissions and the branch ruleset (protection) that guards
-=trunk=.
+The tool is [[https://github.com/jjba23/bestek.el][bestek.el]], a package of its
+own: it keeps a GitHub repository's configuration in version control, as a
+value of this configuration.  What this module keeps is the value -- the
+settings of [[https://github.com/jjba23/symbanta][jjba23/symbanta]] are
+=heks/github-repo-spec= in =src/modules/github-repo.el=, and it is the package's
+default -- so applying it to another repository makes the two match: merge
+settings, features, security features, Actions permissions and the branch
+ruleset (protection) that guards =trunk=.
 
 The three verbs are =capture=, =apply= and =verify=, and they are =M-x=
 commands:
 
 | Command                        | What it does                                            |
 |--------------------------------+---------------------------------------------------------|
-| =heks/github-repo-capture=     | read a repository and show its settings as a spec form   |
-| =heks/github-repo-apply=       | create/configure a repository so it matches its spec      |
-| =heks/github-repo-verify=      | capture the live repository and diff it against its spec  |
-| =heks/github-repo-apply-all=   | the same, for one or more repositories at once            |
-| =heks/github-repo-verify-all=  | the same, reported as one buffer instead of N diffs       |
+| =bestek-capture=     | read a repository and show its settings as a spec form   |
+| =bestek-apply=       | create/configure a repository so it matches its spec      |
+| =bestek-verify=      | capture the live repository and diff it against its spec  |
+| =bestek-apply-all=   | the same, for one or more repositories at once            |
+| =bestek-verify-all=  | the same, reported as one buffer instead of N diffs       |
 
 Every write is skipped by a prefix argument (=C-u=), and =apply= is
 idempotent, so it is safe to run again after editing the spec.  =gh= has to
@@ -70,35 +71,35 @@ repository is one command with no file to find first.
 
 * One spec, or several
 
-=heks/github-repo-spec= is the house style.  =heks/github-repo-specs= holds
+=heks/github-repo-spec= is the house style.  =bestek-specs= holds
 the exceptions, by owner or by repository; the most specific entry wins,
 and an entry is a whole spec rather than a patch over the default:
 
 #+begin_src emacs-lisp
-(setq heks/github-repo-specs
-      '((\"jjba23/old-thing\" . ...)   ; this one repository
-        (\"someone\" . ...)))         ; everything under this owner
+(setq bestek-specs
+      '(("jjba23/old-thing" . ...)   ; this one repository
+        ("someone" . ...)))         ; everything under this owner
 #+end_src
 
-=heks/github-repo-apply= and =heks/github-repo-verify= take that spec when
+=bestek-apply= and =bestek-verify= take that spec when
 they are given no other, and accept one as their last argument, so a
 caller can pass a spec that lives nowhere in particular:
 
 #+begin_src emacs-lisp
-(heks/github-repo-apply \"jjba23/one-off\" nil nil nil nil my-spec)
-(heks/github-repo-verify \"jjba23/one-off\" my-spec)
+(bestek-apply "jjba23/one-off" nil nil nil nil my-spec)
+(bestek-verify "jjba23/one-off" my-spec)
 #+end_src
 
 * Capturing settings from another repository
 
-=M-x heks/github-repo-capture= asks for an =OWNER/REPO= -- the default is the
+=M-x bestek-capture= asks for an =OWNER/REPO= -- the default is the
 repository the current project's =origin= names -- and shows the result in a
 buffer of its own, with Emacs Lisp mode on, ready to be copied into the
 module or loaded:
 
 #+begin_src shell
-M-x heks/github-repo-capture RET jjba23/symbanta RET
-C-u M-x heks/github-repo-capture RET jjba23/symbanta RET
+M-x bestek-capture RET jjba23/symbanta RET
+C-u M-x bestek-capture RET jjba23/symbanta RET
     ;; ... and the second one writes github-repo-settings.el instead
 #+end_src
 
@@ -108,12 +109,12 @@ permissions, the default workflow permissions and every repository ruleset.
 Per-repository values (name, description, visibility) are dropped or
 defaulted, so the result can be given to a different project.  Loading a
 captured file with =M-x load-file= is what replaces the spec, and copying an
-entry of it into =heks/github-repo-specs= is what gives one repository its
+entry of it into =bestek-specs= is what gives one repository its
 own.
 
 * Creating / migrating a repository
 
-=M-x heks/github-repo-apply= asks for the repository, an optional
+=M-x bestek-apply= asks for the repository, an optional
 description, the visibility, and whether the current project should be
 attached as a remote (and pushed).  It then:
 
@@ -135,7 +136,7 @@ report and do not block pull requests.
 
 * Every repository at once
 
-=heks/github-repo-verify-all= and =heks/github-repo-apply-all= ask for one
+=bestek-verify-all= and =bestek-apply-all= ask for one
 or more =OWNER/REPO=, completed from the signed-in user's repositories; an
 empty answer is all of them.  =verify-all= writes one buffer that says =ok=
 or =differs= per repository, with the diff under each one that differs, and
@@ -144,12 +145,12 @@ rather than the end of the others.  =C-u= on =apply-all= is a dry run, and
 applying to more than one repository asks once, first.
 
 Forks are left out -- somebody else's project with your name on the remote
-is not yours to standardise -- unless =heks/github-repo-include-forks= says
+is not yours to standardise -- unless =bestek-include-forks= says
 otherwise, and archived repositories are always left out.
 
 * Checking drift
 
-=M-x heks/github-repo-verify= captures the live repository and diffs it
+=M-x bestek-verify= captures the live repository and diffs it
 against its spec in a buffer, so it doubles as a "did I change a setting by
 hand?" check.  The comparison ignores when the spec was captured and the
 order GitHub returns things in, and it returns nil when there is a
@@ -158,7 +159,7 @@ difference, so a script can ask it too.
 * Notes
 
 - The protocol of the new remote follows =gh config get git_protocol=, and
-  =heks/github-repo-protocol= overrides it.  With https the =gh= token is
+  =bestek-protocol= overrides it.  With https the =gh= token is
   registered as a repository-local credential helper; with ssh the remote
   names the alias found in =~/.ssh/config= (this machine uses
   =Host personal.github.com=), and that key has to be registered at
