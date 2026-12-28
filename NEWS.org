@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.61.0 (2026-12-28)
+
+*** Changed
+
+- The fleet screen is `vloot.el` (https://github.com/jjba23/vloot.el), a package of its own: onefetch's own output, one block per repository, the reading in the background, the cache, the options menu and the eighteen tests that came with them.  What is left in `onefetch.el` is the recipe, `C-c w o` and `C-c w O`, and the paragraph saying where the code went; `docs/onefetch.org` names the package and its settings, and `maak test` runs 437 now.
+
 ** v1.60.0 (2026-12-28)
 
 *** Changed
