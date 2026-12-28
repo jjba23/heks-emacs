@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.63.0 (2026-12-28)
+
+*** Changed
+
+- The database grids are [[https://github.com/jjba23/rooster.el][rooster.el]], a package of its own: the grid, the schema and its completion, the charts and the diagram, the script runner, the history, the query plan and the thirty-four tests that came with them.  What is left in `db.el` is the recipe, the nine `C-c d` keys and the paragraph saying where the code went; `psql` and `mongosh` in a terminal are still `C-c d p` and `C-c d m`.  `maak test` runs 403 now.
+
 ** v1.62.0 (2026-12-28)
 
 *** Changed
