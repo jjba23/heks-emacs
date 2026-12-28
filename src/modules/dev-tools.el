@@ -157,6 +157,13 @@
 ;; report: which program, which module wants it, what that module does
 ;; without it, and the version the program answers with.
 
+;; The renderers' golden pages are compared with `drukproef', a package of its
+;; own (https://github.com/jjba23/drukproef.el): `maak golden' runs it and
+;; `maak golden-update' writes the pages with it.
+(use-package drukproef
+  :ensure (:host github :repo "jjba23/drukproef.el" :branch "trunk")
+  :demand t)
+
 (defvar heks/doctor-programs
   '(("rg" "search and consult" . "the project and note search falls back to `grep'")
     ("fd" "dired and search" . "directories are listed by find(1) instead")

@@ -20,7 +20,7 @@
 ;; said before -- rather than as an invitation to look at a page and guess.
 ;;
 ;;   emacs -Q --batch -l test/heks-emacs-golden.el
-;;   HEKS_GOLDEN_UPDATE=1 emacs -Q --batch -l test/heks-emacs-golden.el
+;;   DRUKPROEF_UPDATE=1 emacs -Q --batch -l test/heks-emacs-golden.el
 ;;
 ;; The second form is how a golden file is meant to be updated: it writes
 ;; what the renderers produce now, so that the change becomes a diff in
@@ -55,9 +55,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defvar heks-golden--passed 0)
-(defvar heks-golden--failed 0)
-(defvar heks-golden--skipped 0)
 
 (defmacro use-package (&rest _)
   "Stand in for the keybinding macro, which this test does not exercise."
@@ -93,9 +90,11 @@
 ;; still check every JSON fixture; the YAML ones are then reported as
 ;; skipped rather than passed.
 (let ((build (expand-file-name "~/.emacs.d/elpaca/builds/")))
-  (dolist (package '("yaml" "yaml-mode"))
+  (dolist (package '("yaml" "yaml-mode" "drukproef"))
     (when (file-directory-p (expand-file-name package build))
       (add-to-list 'load-path (expand-file-name package build)))))
+(require 'drukproef)
+
 (defvar heks-golden--yaml (and (require 'yaml nil t) t)
   "Whether a YAML reader is installed, which the YAML fixtures need.")
 
@@ -107,38 +106,6 @@
 ;;
 ;; Comparing a rendering with the page it produced last time.
 ;;
-
-(defun heks-golden--lines (text)
-  "Return TEXT as a list of lines, without the newline that ends it."
-  (split-string (string-remove-suffix "\n" text) "\n"))
-
-(defun heks-golden--diff (actual expected &optional limit)
-  "Describe how ACTUAL differs from EXPECTED, line by line.
-
-LIMIT, four by default, is how many differing lines are shown; the point
-is a diff one can read, not a full one."
-
-  (let* ((limit (or limit 4))
-         (actual-lines (heks-golden--lines actual))
-         (expected-lines (heks-golden--lines expected))
-         (rows (max (length actual-lines) (length expected-lines)))
-         (shown 0)
-         (found 0))
-    (dotimes (index rows)
-      (let ((mine (nth index actual-lines))
-            (theirs (nth index expected-lines)))
-        (unless (equal mine theirs)
-          (setq found (1+ found))
-          (when (< shown limit)
-            (setq shown (1+ shown))
-            (when (and (> index 0) (= shown 1))
-              (message "       %-4s kept:   %s" index (nth (1- index) expected-lines)))
-            (message "       %-4s golden: %s" (1+ index)
-                     (if theirs theirs "<nothing: the page ends here>"))
-            (message "       %-4s now:    %s" (1+ index)
-                     (if mine mine "<nothing: the page ends here>"))))))
-    (format "%d line%s differ, of %d"
-            found (if (= found 1) "" "s") rows)))
 
 (defun heks-golden--golden-file (page)
   "Return the path of the golden file called PAGE."
@@ -202,41 +169,20 @@ paths a page carries do not depend on where this checkout is."
         (yaml-mode))
       (heks/render-body))))
 
+
+
 (defun heks-golden--check (fixture page &optional org)
   "Check that FIXTURE still renders as PAGE, and return the rendering.
 
 ORG says that what is compared is the note the import makes of the
 document rather than the page the preview makes of it."
-  (let ((label (format "%s -> %s" fixture page)))
-    (let ((actual (if org (heks-golden--import fixture) (heks-golden--render fixture)))
-          (file (heks-golden--golden-file page)))
-      (if (getenv "HEKS_GOLDEN_UPDATE")
-          (progn
-            (make-directory (file-name-directory file) t)
-            (with-temp-file file (insert actual))
-            (message "  wrote %s (%d bytes)" page (length actual))
-            actual)
-        (if (not (file-exists-p file))
-            (progn
-              (setq heks-golden--failed (1+ heks-golden--failed))
-              (message "  FAIL %s -> %s does not exist; write it with\n        HEKS_GOLDEN_UPDATE=1 emacs -Q --batch -l test/heks-emacs-golden.el"
-                       label page)
-              actual)
-          (let ((expected (with-temp-buffer
-                            (insert-file-contents file)
-                            (buffer-string))))
-            (if (equal actual expected)
-                (progn (setq heks-golden--passed (1+ heks-golden--passed))
-                       (message "  ok   %s" label))
-              (setq heks-golden--failed (1+ heks-golden--failed))
-              (message "  FAIL %s" label)
-              (message "       %s" (heks-golden--diff actual expected)))
-            actual))))))
+  (drukproef-compare (format "%s -> %s" fixture page)
+                     (if org (heks-golden--import fixture) (heks-golden--render fixture))
+                     (heks-golden--golden-file page)))
 
 (defun heks-golden--skip (fixture page why)
   "Record that FIXTURE could not be rendered as PAGE, because WHY."
-  (setq heks-golden--skipped (1+ heks-golden--skipped))
-  (message "  skip %s -> %s: %s" fixture page why))
+  (drukproef-skip (format "%s -> %s" fixture page) why))
 
 ;;
 ;; The fixtures.
@@ -260,20 +206,18 @@ document rather than the page the preview makes of it."
       ;; Said out loud because it is the point: two spellings of one
       ;; specification are one document.
       (if (equal json yaml)
-          (progn (setq heks-golden--passed (1+ heks-golden--passed))
+          (progn (setq drukproef-passed (1+ drukproef-passed))
                  (message "  ok   the YAML and the JSON render as the same page"))
-        (setq heks-golden--failed (1+ heks-golden--failed))
+        (setq drukproef-failed (1+ drukproef-failed))
         (message "  FAIL the YAML and the JSON render differently")
-        (message "       %s" (heks-golden--diff yaml json))))))
+        (message "       %s" (drukproef-diff yaml json))))))
 
 ;;
 ;; The verdict.
 ;;
 
-(message "\n== %d matched, %d changed, %d skipped =="
-         heks-golden--passed heks-golden--failed heks-golden--skipped)
-(when (> heks-golden--failed 0)
-  (message "\nRun HEKS_GOLDEN_UPDATE=1 emacs -Q --batch -l test/heks-emacs-golden.el
+(when (> (drukproef-finish) 0)
+  (message "\nRun DRUKPROEF_UPDATE=1 emacs -Q --batch -l test/heks-emacs-golden.el
 to write the pages as they are now, then read the diff it produces.")
   (kill-emacs 1))
 

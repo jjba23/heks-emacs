@@ -287,6 +287,12 @@
 			  dracula-theme :type git :protocol https
 			  :inherit t :depth treeless :ref
 			  "538b8d20c667ac4b0c43ed1a5ef50760fb4ad754"))
+ (drukproef :source "elpaca-menu-lock-file" :recipe
+	    (:source "User Declaration" :package "drukproef" :id
+		     drukproef :host github :repo
+		     "jjba23/drukproef.el" :branch "trunk" :type git
+		     :protocol https :inherit t :depth treeless :ref
+		     "ad1dd99202885b2e7e8ceb48faf13b9264c31a92"))
  (dumb-jump :source "elpaca-menu-lock-file" :recipe
 	    (:package "dumb-jump" :repo "jacktasia/dumb-jump" :fetcher
 		      github :files

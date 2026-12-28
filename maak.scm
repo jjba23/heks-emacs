@@ -227,7 +227,7 @@ shows arrives as a diff rather than as a page one has to read and judge."
 Run this when the change is the one that was wanted, then read the diff it
 leaves in `test/golden/' before committing it."
   (run (list "emacs" "-Q" "--batch" "-l" "test/heks-emacs-golden.el")
-       #:env '("HEKS_GOLDEN_UPDATE=1")))
+       #:env '("DRUKPROEF_UPDATE=1")))
 
 (define (stats)
   "Print the configuration's line and decision counts.
