@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.59.1 (2026-12-28)
+
+*** Changed
+
+- `loep.el` and `tweeling.el` live on `trunk`.  The house GitHub settings rename a repository's default branch to it, and both were created on `main`, so the recipe and the lock entry named a branch that is no longer there.  Both repositories now carry the house layout as well -- `maak.scm`, `scripts/lint.el`, `sift.yaml`, the CI workflow, the badges and a NEWS.org -- and verify against `heks/github-repo-spec`.
+
 ** v1.59.0 (2026-12-28)
 
 *** Changed
