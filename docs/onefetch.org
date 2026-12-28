@@ -3,32 +3,36 @@
 #+author: Josep Bigorra
 #+options: toc:2
 
-[[https://github.com/o2sh/onefetch][onefetch]] is a program that says what a repository has become: the languages
-it is written in and how much of each, the people who wrote them, when it
-started, its last change, its commits, the files that churn, its lines of
-code, its size, its licence and the URL it came from -- beside a piece of
-ASCII art for its main language, drawn in that language's own colour.
+[[https://github.com/o2sh/onefetch][onefetch]] says what a repository has become: the languages it is written in
+and how much of each, the people who wrote them, when it started, its last
+change, its commits, the files that churn, its lines of code, its size, its
+licence and the URL it came from -- beside a piece of ASCII art for its main
+language, drawn in that language's own colour.
+
+The screen is [[https://github.com/jjba23/repodetails.el][repodetails.el]], a package of its own, and it asks nothing of
+onefetch to draw it: git says what the history holds, the files on disk are
+counted for their languages and lines, the manifest is read for the
+description, the version and the dependencies, the licence file for the
+licence, and the block is drawn with faces.  Nothing is shelled out to but
+=git=, so the colours and the fields are the package's own and cannot drift
+away from a tool's next release.  What that costs is time, and the screen does
+not wait for it.
 
 This configuration has two screens for it: the fleet -- every checkout of
 =yours=, one block each, in one buffer -- and the screen of one repository.
-Neither reimplements the drawing.  What is in a block is onefetch's own
-output, character for character; the escape codes that colour it are turned
-into faces on the text by =ansi-color=, so the magenta of an Emacs Lisp
-repository, the chips that are each language's colour, the palette, the
-sparkline and the art are the program's, not an imitation of them.
 
 * The fleet screen: =C-c w o=
 
-=M-x vloot= (or =C-c w o=) draws every repository found one level
-down in =vloot-directories= (~~/Hacking~ by default) in one buffer,
-=*vloot*=, a block per repository, ordered by name or by the date of
+=M-x repodetails= (or =C-c w o=) draws every repository found one level
+down in =repodetails-directories= (~~/Hacking~ by default) in one buffer,
+=*repodetails*=, a block per repository, ordered by name or by the date of
 the last commit.
 
 Nothing is waited for.  The window is drawn in a millisecond and the work
 happens behind it: one shell process walks the directories and asks =git=
 for the commit each checkout is at, saying it as it goes, and each repository
 is added to the screen and described as the answers arrive,
-=vloot-parallelism= of them at a time.  A checkout with a million
+=repodetails-parallelism= of them at a time.  A checkout with a million
 commits is a block that arrives a few seconds late rather than a window that
 does not open.
 
@@ -40,14 +44,19 @@ machine's places is still a list on another machine.
 
 ** What a block is
 
-The heading is the module's own -- the name, an arrow saying whether the
+The heading is the package's own -- the name, an arrow saying whether the
 block is folded, how long ago the repository last changed, and an ellipsis
-while onefetch has not answered yet.  Under it is exactly what the program
-printed, its colours included, and nothing is wrapped: the drawing is not
-wrapped either.  A repository onefetch refused is its heading and the reason
-it refused, in one line, taken from the end of what it wrote to standard
-error (the line after =Caused by:=, which is the only one that says something
-about the repository).
+while it is still being described.  Under it is the reading: the labels in
+the colour of the main language, a chip for each language in its own colour,
+the palette as a bar of them, and the art of the main language written large
+in its colour.  Nothing is wrapped: the drawing is not wrapped either.
+
+The fields are the package's own vocabulary -- =project=, =description=,
+=head=, =pending=, =version=, =created=, =languages=, =dependencies=,
+=authors=, =last-change=, =contributors=, =url=, =commits=, =churn=,
+=lines-of-code=, =size= and =license= -- and a field that has nothing to say
+is left out.  A repository that could not be described is its heading and one
+line saying why: the last thing git said.
 
 ** The keys
 
@@ -59,63 +68,54 @@ about the repository).
 | =RET=    | the Magit status of the repository point is in                  |
 | =o=      | its directory, in Dired                                         |
 | =b=      | the page its remote names, in the browser                       |
-| =r=      | ask onefetch about this one again                               |
-| =g=      | ask onefetch about every repository again                       |
+| =r=      | describe this one again                                         |
+| =g=      | describe every repository again                                 |
 | =s=      | order by name, or by the last change, one after the other       |
 | =f=      | show only the repositories whose name matches (a regexp)        |
 | =F=      | show every repository again                                     |
-| =m=      | onefetch's own options, in a menu                               |
+| =m=      | what a block shows, in a menu                                   |
 | =?=      | what the mode is, and these keys                                |
 | =q=      | close the window (the work it was doing is stopped)             |
 
 The whole block carries the repository it describes, so a key pressed
 anywhere in it -- or on the blank line under it -- knows which one is meant.
 
-** onefetch's own options: =m=
+** What a block shows: =m=
 
-The flags are what makes onefetch say one thing rather than another, and the
-ones worth changing while the screen is looked at are in a transient menu.
-Every one of them changes =vloot-arguments= and asks onefetch again,
-because the arguments are part of what a description is: the same commit
+The settings that make a block say one thing rather than another are in a
+transient menu, because a setting is a thing to try while the screen is
+looked at.  Every one of them changes a setting and describes the repositories
+again: the settings are part of what a description is, so the same commit
 described with the art left out is a different description.
 
 | Key | What it does                             |
 |-----+------------------------------------------|
-| =g= | ask about every repository again         |
-| =r= | ask about this one again                 |
+| =g= | describe every repository again          |
+| =r= | describe this one again                  |
 | =s= | the order of the repositories            |
 | =f= | only the repositories whose name matches |
 | =F= | every repository again                   |
 | =a= | the art, on and off                      |
 | =p= | the palette, on and off                  |
-| =t= | the title above each block, on and off   |
-| =b= | bold, on and off                         |
-| =i= | the dates as ISO 8601, on and off        |
+| =i= | the dates as ISO 8601                    |
 | =B= | commits by bots, left out                |
 | =M= | merge commits, left out                  |
-| =e= | the authors' addresses, shown            |
+| =e= | the authors' addresses                   |
 | =h= | hidden files, counted                    |
 | =A= | how many authors to show                 |
 | =L= | how many languages to show               |
 | =C= | how many churned files to show           |
-| =d= | which of the seventeen fields to show    |
+| =d= | which of the fields to show              |
 
-A count of zero or less takes the option out and leaves the number to
-onefetch's own default rather than asking for none of a thing.  The fields
-are the program's own vocabulary -- =project=, =description=, =head=,
-=created=, =languages=, =dependencies=, =authors=, =last-change=,
-=contributors=, =url=, =commits=, =churn=, =lines-of-code=, =size=,
-=license=, =pending= and =version= -- and a field that is not in it makes
-onefetch refuse the whole command rather than quietly leave it out.
-
-Nothing in the menu is written to disk: it is a flag to try while the screen
-is being read.  What should hold for every session is set in
-=vloot-arguments= (see [[#settings][Settings]]).
+A count of zero or less puts the standard value back rather than asking for
+none of a thing.  Nothing in the menu is written to disk: it is a setting to
+try while the screen is being read.  What should hold for every session is
+set in the settings below (see [[#settings][Settings]]).
 
 * One repository: =C-c w O=
 
-=M-x vloot-project= (or =C-c w O=) draws one repository instead of
-the fleet, in a buffer named after it, =*vloot: NAME*=.  It is the
+=M-x repodetails-project= (or =C-c w O=) draws one repository instead of
+the fleet, in a buffer named after it, =*repodetails: NAME*=.  It is the
 same mode with one block in it, so the same keys work, and the header names
 the repository and its path rather than counting them.
 
@@ -124,18 +124,18 @@ What it asks about, in order:
 1. the block point is in, when it is pressed on the fleet's screen;
 2. the current buffer's project (its root, which may be a directory inside
    the repository);
-3. a checkout of =vloot-directories=, picked from a prompt.
+3. a checkout of =repodetails-directories=, picked from a prompt.
 
 A prefix argument (=C-u=) asks for any directory instead, for a repository
 that lives outside those directories.  A directory that is not in a
-repository is refused -- onefetch has nothing to say about one, and a screen
-of a failure is not what was asked for.
+repository is refused -- there is nothing to read about one, and a screen of
+a failure is not what was asked for.
 
 There is nothing to walk for it: the commit is one =git= call rather than the
-directory-reading process, and the description is asked for in the
-background as every other one is.  What it draws is the fleet's description
-of the same repository -- the cache is keyed by directory, commit and
-arguments -- so a repository described on one screen is on the other at once.
+directory-reading process, and the description is asked for in the background
+as every other one is.  What it draws is the fleet's description of the same
+repository -- the cache is keyed by directory, commit and settings -- so a
+repository described on one screen is on the other at once.
 
 On this screen =g= asks about that one repository and touches nothing else:
 the fleet is not what it is showing, and the descriptions of the fleet are
@@ -144,38 +144,59 @@ order, the filter -- are not offered in its key line.
 
 * Settings
 
-| Variable                            | What it is                                                           |
-|-------------------------------------+----------------------------------------------------------------------|
-| =vloot-directories=             | the directories whose repositories the fleet shows (~~/Hacking~)     |
-| =vloot-executable=          | the program that describes a repository (=onefetch= on the =PATH=)   |
-| =vloot-arguments=               | the arguments every call is given (=--true-color always= by default) |
-| =vloot-order=               | =name= or =recent=, the order the fleet is shown in                  |
-| =vloot-parallelism=             | how many repositories are described at once (4)                      |
-| =vloot-buffer-name=         | the fleet's buffer (=*vloot*\))                              |
-| =vloot-project-buffer-name= | one repository's buffer, a =format= string (=*vloot: %s*\))  |
-| =vloot-ssh-config=          | the ssh configuration that says which machine an alias stands for    |
+| Variable                            | What it is                                                                |
+|-------------------------------------+---------------------------------------------------------------------------|
+| =repodetails-directories=           | the directories whose repositories the fleet shows (~~/Hacking~)          |
+| =repodetails-order=                 | =name= or =recent=, the order the fleet is shown in                       |
+| =repodetails-parallelism=           | how many histories are read at once (4)                                   |
+| =repodetails-fields=                | the fields a block shows, in their order (every field)                    |
+| =repodetails-number-of-authors=     | how many authors a block names (3)                                        |
+| =repodetails-number-of-languages=   | how many languages a block names (6)                                      |
+| =repodetails-number-of-file-churns= | how many churning files a block names (3)                                 |
+| =repodetails-churn-commits=         | how many commits the churn is read over (500)                             |
+| =repodetails-show-art=              | the art beside each block (=t=)                                           |
+| =repodetails-show-palette=          | the bar of the languages' colours (=t=)                                   |
+| =repodetails-iso-time=              | the dates as ISO 8601 rather than as =ago= (=nil=)                        |
+| =repodetails-show-email=            | the authors' addresses (=nil=)                                            |
+| =repodetails-skip-bots=             | leave commits by bots out (=nil=)                                         |
+| =repodetails-skip-merges=           | leave merge commits out (=nil=)                                           |
+| =repodetails-include-hidden=        | count hidden files and directories (=nil=)                                |
+| =repodetails-exclude=               | regexps of the files a block does not count (=nil=)                       |
+| =repodetails-buffer-name=           | the fleet's buffer (=*repodetails*>)                                      |
+| =repodetails-project-buffer-name=   | one repository's buffer, a =format= string (=*repodetails: %s*>)          |
+| =repodetails-ssh-config=            | the ssh configuration that says which machine an alias stands for         |
 
-The one argument that is not onefetch's own default is the colour.  Asked
-for =auto=, onefetch decides from the terminal it is writing to, and a
-process whose output Emacs reads is not a terminal, so the chips would be the
-eight palette colours in turn rather than each language's own.  Emacs can
-show the true colours, and =--true-color always= asks for them.
-
-Everything else onefetch offers on its command line is an entry in
-=vloot-arguments= as it is on the command line --
-=--number-of-authors=, =--no-art=, =--disabled-fields= and the rest -- so a
-setting can be made to hold for every screen, and =m= changes the ones worth
-changing while a screen is looked at.
+A directory of =repodetails-directories= that is not there is passed over, so
+a list naming one machine's places is still a list on another machine.
 
 #+begin_src emacs-lisp
-(use-package vloot
+(use-package repodetails
   :config
-  (setq vloot-directories '("~/Hacking" "~/src")
-        vloot-parallelism 6
-        vloot-arguments '("--true-color" "always"
-                          "--number-of-authors" "7"
-                          "--no-bots")))
+  (setq repodetails-directories '("~/Hacking" "~/src")
+        repodetails-parallelism 6
+        repodetails-number-of-authors 7
+        repodetails-fields '(project description languages authors
+                             last-change commits lines-of-code size license)))
 #+end_src
+
+* What it counts
+
+The languages are the ones a file's extension names -- an Emacs Lisp file, a
+Scheme file, a Makefile -- and the lines of code in them are the lines that
+are neither empty nor a comment of that language.  A file whose language the
+package does not know is counted in the size and in nothing else, and a folder
+of prose or of data -- a readme, a manifest -- is not a language.  The
+description, the version and the dependencies come from the project's
+manifest: =package.json=, =Cargo.toml=, =pyproject.toml=, =composer.json=, an
+Emacs Lisp header, =go.mod=, a =Gemfile= or a =requirements.txt=; the licence
+is what the licence file says, or what the manifest names.  What churn names
+are the files that changed in the most of the newest
+=repodetails-churn-commits= commits.
+
+It does not fetch, pull or touch a checkout: git is asked, never told.  It
+does not read a language with a parser: a line of code is a line that is not
+blank and does not begin with a comment marker, which is what onefetch's own
+count comes to for the languages worth knowing by sight.
 
 * Where a repository came from
 
@@ -195,29 +216,31 @@ under it, and =b= opens =github.com= rather than a name nothing resolves.
 * Asking again, and what is remembered
 
 A description is kept for the session it was got in, in
-=vloot--cache=, by directory, commit and arguments.  The same commit
-described with the same arguments would be the same words, so it is not asked
+=repodetails--cache=, by directory, commit and settings.  The same commit
+described with the same settings would be the same words, so it is not asked
 for twice; a file on disk would have to say when it stopped being true -- a
 working tree that was edited, a branch that was fetched.
 
--=g= asks about every repository again.  What the screen already says is kept
+=g= asks about every repository again.  What the screen already says is kept
 until the new answer arrives, so refreshing it does not empty it: a block a
 reader is in the middle of is still there, saying the old thing, while it
 says it again.
--=r= forgets one repository's description and asks for it again.
--=m= to a new option forgets the descriptions that the old arguments produced,
-because they would be answers to a question that is no longer being asked:
-the processes still running are stopped, and what they would have said is
-dropped rather than mixed with the new answers.
+=r= forgets one repository's description and asks for it again.
+A setting changed in the menu forgets the descriptions the old settings
+produced, because they would be answers to a question that is no longer
+being asked: the processes still running are stopped, and what they would
+have said is dropped rather than mixed with the new answers.
 
 Closing the buffer stops the work: a checkout with a million commits takes
 seconds, and nobody wants that spent on a buffer that is gone.
 
 * Design notes
 
-- *Nothing is reimplemented.*  The block is the program's own output, so the
-  screen cannot drift away from the tool it shows: the first time onefetch
-  changed a colour or a field, a reimplementation would be wrong.
+- *The reading is the package's own.*  Nothing is shelled out to but =git=:
+  it says what the history holds, the files on disk say what the languages
+  are, the manifest says the description and the version, and the block is
+  drawn with faces.  The colours and the fields cannot drift away from a
+  tool's next release, because there is no tool to drift.
 - *The screen is a value.*  The buffer is a list of repositories -- each a
   plist of what is known about it -- and drawing it is a function of that
   list.  Folding a block, filtering, changing the order and a description
@@ -236,18 +259,19 @@ seconds, and nobody wants that spent on a buffer that is gone.
 
 * Troubleshooting
 
-| What you see                              | What it is                                                         |
-|-------------------------------------------+--------------------------------------------------------------------|
-| =onefetch is not installed=               | =vloot-executable= is not on the =PATH=; install it        |
-| =nothing under ... is a repository=       | every directory of =vloot-directories= is missing or empty |
-| a block saying it is not a git repository | the checkout has no =.git= any more, or it is not a checkout       |
-| a block saying there are no commits       | the repository was created and never committed to                  |
-| =... has no remote to open=               | =b= was pressed on a repository with no remote                     |
-| a block that never fills                  | the process is still running; =g= asks again, =q= stops it         |
+| What you see                              | What it is                                                          |
+|-------------------------------------------+---------------------------------------------------------------------|
+| =Git is not installed=                     | =git= is not on the =PATH=; install it                              |
+| =nothing under ... is a repository=       | every directory of =repodetails-directories= is missing or empty    |
+| a block saying why git refused            | the checkout has no =.git= any more, or it is not a checkout        |
+| a block with no languages, or no licence  | the extension is not one it knows, or there is no licence file      |
+| =... has no remote to open=               | =b= was pressed on a repository with no remote                      |
+| a block that never fills                  | the process is still running; =g= asks again, =q= stops it          |
 
 * Further reading
 
-- The program itself: [[https://github.com/o2sh/onefetch][github.com/o2sh/onefetch]];
-  =onefetch --help= is the list of every flag, and =onefetch --disabled-fields
-  nonsense= prints the vocabulary the field chooser offers.
+- The package itself: [[https://github.com/jjba23/repodetails.el][github.com/jjba23/repodetails.el]];
+  its README lists the settings, the keys and what a block counts.
+- The program whose reading it computes:
+  [[https://github.com/o2sh/onefetch][github.com/o2sh/onefetch]].
 - The keys of every topic: [[file:keybindings.org][docs/keybindings.org]].

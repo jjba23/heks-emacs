@@ -237,7 +237,7 @@ particular aspect of the Emacs environment, keeping the configuration modular
 and independently maintainable: the core and its bootstrap, the user interface
 and its palettes, development (the languages, their language servers,
 [[https://github.com/jjba23/sift][sift]], Git, GitHub and
-[[https://github.com/o2sh/onefetch][onefetch]]), Org and knowledge management,
+[[https://github.com/jjba23/repodetails.el][repodetails]]), Org and knowledge management,
 the shell and the system, search and navigation, mail, music and maps, writing
 and rendering, the libraries, and AI.
 
@@ -280,7 +280,7 @@ The configuration is only half of it; the other half is written down:
 | [[file:docs/configuration.org][docs/configuration.org]] | Every customization variable, what it is for and its default, and how a bridge is written                                                    |
 | [[file:docs/themes.org][docs/themes.org]]        | The palettes, each with the mood it is for                                                                                                   |
 | [[file:docs/modules.org][docs/modules.org]]       | Every module, in its own words: what it does, how it is used, and why it is written that way                                                 |
-| [[file:docs/onefetch.org][docs/onefetch.org]]      | The two onefetch screens: every repository in one buffer, and one repository in its own                                                      |
+| [[file:docs/onefetch.org][docs/onefetch.org]]      | The two repodetails screens: every repository in one buffer, and one repository in its own                                                     |
 | [[file:docs/ai.org][docs/ai.org]]            | GPTel and ECA, the two accounts, and how the DeepSeek key is stored                                                                          |
 | [[file:docs/development.org][docs/development.org]]   | The checks: what each Maak task does, and why the tests need nothing installed                                                               |
 

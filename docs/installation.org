@@ -40,13 +40,12 @@ modules that use them do more than load.
 | ~rg~ | search and consult | the project and note search falls back to `grep' |
 | ~fd~ | dired and search | directories are listed by find(1) instead |
 | ~aspell~ | proofreading | spell checking is off |
-| ~git~ | git, the project and onefetch | there is no history, no diff and no repository screen |
+| ~git~ | git, the project and repodetails | there is no history, no diff and no repository screen |
 | ~gh~ | git and gh-styr | Forge has no GitHub token, and gh-styr can say nothing about a repository |
 | ~guile~ | guile | there is no Geiser REPL and no Guix |
 | ~guild~ | guile | the Scheme compiler backend cannot check a file |
 | ~sift~ | sift | the Scheme formatter, lint and drift tools are off |
 | ~eca~ | ai | the ECA chat does not start; GPTel still answers |
-| ~onefetch~ | onefetch | the repository screens have nothing to draw |
 | ~terraform~ | dev-project | the Terraform commands say what is missing |
 | ~mongosh~ | databases | the MongoDB shell is not offered |
 | ~docker~ | containers | the Docker menu is not offered |

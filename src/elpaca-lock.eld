@@ -1230,6 +1230,12 @@
 		  "elpaca-menu-lock-file" :id queue :type git
 		  :protocol https :inherit t :depth treeless :ref
 		  "8df1334d54d4735d2f821790422a850dfaaa08ef"))
+ (repodetails :source "elpaca-menu-lock-file" :recipe
+	      (:source "User Declaration" :package "repodetails" :id
+		       repodetails :host github :repo
+		       "jjba23/repodetails.el" :branch "trunk" :type
+		       git :protocol https :inherit t :depth treeless :ref
+		       "c3d55c7c18e8c119334bb5d22cd4d3706bbaa973"))
  (request :source "elpaca-menu-lock-file" :recipe
 	  (:package "request" :repo "tkf/emacs-request" :fetcher
 		    github :files ("request.el") :source
@@ -1606,11 +1612,6 @@
 		    :type git :protocol https :inherit t :depth
 		    treeless :ref
 		    "927a310c084cefba91bfe7abea71668ba0d557a7"))
- (vloot :source "elpaca-menu-lock-file" :recipe
-	(:source "User Declaration" :package "vloot" :id vloot :host
-		 github :repo "jjba23/vloot.el" :branch "trunk" :type
-		 git :protocol https :inherit t :depth treeless :ref
-		 "0eeba0493b9dc9bba3e56fbc01da5bcd072a0bfb"))
  (welkomscherm :source "elpaca-menu-lock-file" :recipe
 	       (:source "elpaca-menu-lock-file" :package
 			"welkomscherm" :id welkomscherm :host codeberg
