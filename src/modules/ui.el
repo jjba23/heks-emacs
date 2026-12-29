@@ -745,6 +745,15 @@ prose, Org, Markdown and ECA keep their proportions at any scale."
   ;; Keep the separators visible last, so no theme override wins over them.
   (heks/set-window-divider-faces))
 
+(defun heks/set-readable-faces (&rest _)
+  "Repaint the faces a palette painted the colour of its own background.
+
+A theme can load before `leesbaar' does -- `ef-themes' is queued ahead of
+it -- and `load-theme' calls this through `heks/refresh-faces', so the
+package is only called once it has loaded."
+  (when (fboundp 'leesbaar-set-readable-faces)
+    (leesbaar-set-readable-faces)))
+
 (defun heks/refresh-faces (&rest _)
   "Re-apply the HEKS-EMACS faces, the separators and the readable faces.
 
@@ -754,7 +763,7 @@ reflected in the UI."
   (interactive)
   (heks/set-base-faces)
   (heks/set-window-divider-faces)
-  (leesbaar-set-readable-faces))
+  (heks/set-readable-faces))
 
 (defun new-frame-setup ()
   "Scale the UI on the first frame and re-apply the faces on every frame."
@@ -887,10 +896,11 @@ reflected in the UI."
 ;; background: `ayu-light' does it to comments and `rose-pine-moon' to the
 ;; inactive mode line, so a comment there is a comment nobody can read.
 ;; `test/heks-emacs-contrast.el' is the check that this is enough.
-(when (fboundp 'leesbaar-set-readable-faces)
-  (leesbaar-set-readable-faces))
-(add-hook 'enable-theme-functions #'leesbaar-set-readable-faces 10)
-(add-hook 'after-make-frame-functions #'leesbaar-set-readable-faces 10)
+(heks/set-readable-faces)
+(with-eval-after-load 'leesbaar
+  (heks/set-readable-faces))
+(add-hook 'enable-theme-functions #'heks/set-readable-faces 10)
+(add-hook 'after-make-frame-functions #'heks/set-readable-faces 10)
 
 ;; ====== Line numbers, where code is written ======
 ;;

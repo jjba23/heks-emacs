@@ -2231,6 +2231,20 @@ inside `heks/font-available-p'."
         (should (equal (format "%s" (font-get (plist-get attributes :font) :family))
                        heks/font-mono))))))
 
+(ert-deftest heks/ui/a-theme-that-loads-before-leesbaar-still-refreshes ()
+  "A palette can load before the contrast package does, and must not fail.
+`ef-themes' is queued ahead of `leesbaar', and its `load-theme' runs
+`heks/refresh-faces' while `leesbaar-set-readable-faces' is still void."
+  (let ((saved (and (fboundp 'leesbaar-set-readable-faces)
+                    (symbol-function 'leesbaar-set-readable-faces))))
+    (unwind-protect
+        (progn
+          (fmakunbound 'leesbaar-set-readable-faces)
+          (should (null (heks/set-readable-faces)))
+          (should (memq 'heks/set-readable-faces enable-theme-functions))
+          (should (memq 'heks/set-readable-faces after-make-frame-functions)))
+      (when saved (fset 'leesbaar-set-readable-faces saved)))))
+
 ;;
 ;; ====== Which AI account this session is for ======
 ;;
