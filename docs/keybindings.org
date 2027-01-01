@@ -123,6 +123,7 @@ in every other topic.
 | ~R~ | ~T~ | the tree of this project's dependencies |
 | ~R~ | ~c~ | the build output, deleted (the build tool's `clean') |
 | ~a~ | ~b~ | the request written as a block to paste |
+| ~a~ | ~f~ | the requests of this project, listed |
 | ~b~ | ~b~ | a breakpoint at point, toggled |
 | ~b~ | ~c~ | the program, continued to the next breakpoint |
 | ~b~ | ~d~ | the C program of this project, debugged |
@@ -424,11 +425,14 @@ in every other topic.
 | Key | Command | What it does | In |
 |-----+---------+--------------+----|
 | ~C-c a b~ | ~heks/openapi-rest-block~ | the request written as a block to paste | openapi.el |
+| ~C-c a f~ | ~heks/http-requests~ | this project's requests, listed to send one | openapi.el |
 | ~C-c a h~ | ~heks/openapi-http~ | the HTTP tool: call the project's API | openapi.el |
+| ~C-c a i~ | ~heks/http-postman-import~ | a Postman collection or environment, imported as requests | openapi.el |
 | ~C-c a l~ | ~heks/openapi-check~ | the spec's problems, listed | openapi.el |
 | ~C-c a m~ | ~heks/openapi-mode~ | the spec, read as a spec | openapi.el |
 | ~C-c a r~ | ~heks/openapi-request~ | the operation, sent as a live request | openapi.el |
 | ~C-c a v~ | ~heks/openapi-view~ | the spec, rendered to read | openapi.el |
+| ~C-c a w~ | ~heks/http-postman-export~ | the project's requests, written as a Postman collection | openapi.el |
 
 ** ~C-c b~ breakpoints and the debugger: dape, GUD and Guile
 

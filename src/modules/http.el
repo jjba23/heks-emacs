@@ -52,6 +52,17 @@
   :type '(repeat string)
   :group 'heks/http)
 
+(defcustom heks/http-secret-variable-names
+  "\\(?:TOKEN\\|SECRET\\|PASSWORD\\|PASSWD\\|PASSPHRASE\\|CREDENTIALS?\\|AUTH\\|COOKIE\\|SESSION\\|SIGNATURE\\|API[-_ ]?KEY\\|ACCESS[-_ ]?KEY\\|PRIVATE[-_ ]?KEY\\)"
+  "What a variable's name looks like when its value is a secret.
+
+A value brought in from a Postman file is written into the project's `.http'
+file as `@name = value' -- except the ones whose name matches this: a value
+named like that is kept for the session and read from the environment
+afterwards, so that a token does not arrive in a file a commit could carry."
+  :type 'regexp
+  :group 'heks/http)
+
 (defcustom heks/http-variables nil
   "Values for `{{name}}' in every request, as an alist of NAME to text.
 
@@ -332,6 +343,30 @@ secret belongs."
     map)
   "Keys of a `.http' buffer.")
 
+(defvar heks/http--line-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map [mouse-1] #'heks/http-mouse-send)
+    (define-key map [mouse-2] #'heks/http-mouse-send)
+    (define-key map [follow-link] 'mouse-face)
+    map)
+  "Keys of a request line in a `.http' buffer: a click sends that request.")
+
+(defun heks/http-mouse-send (event)
+  "Send the request whose line EVENT clicked."
+  (interactive "e")
+  (mouse-set-point event)
+  (heks/http-send-at-point))
+
+(defun heks/http--mouse-line (begin end)
+  "Make BEGIN..END a target: a click on a request line sends that request.
+
+Nothing is written into the file to say so -- a `.http' file is text a
+person edits, and a button written into it would be text they delete.  The
+line lights up under the mouse instead, and says what a click does."
+  (put-text-property begin end 'keymap heks/http--line-map)
+  (put-text-property begin end 'mouse-face 'highlight)
+  (put-text-property begin end 'help-echo "mouse-1 sends this request"))
+
 (defun heks/http--json-matcher (regexp)
   "Return a font-lock matcher of REGEXP that only matches on lines that look like JSON.
 
@@ -359,6 +394,10 @@ a header never does, and a request line begins with its method."
     ("^\\(DELETE\\)\\_>" 1 'error)
     ("^\\(HEAD\\|OPTIONS\\|TRACE\\)\\_>" 1 'shadow)
     ("^[A-Z]+[ \t]+\\(\\S-+\\)" 1 font-lock-string-face)
+    ;; The request line is also where a mouse is aimed: a click on it sends
+    ;; that request, as `C-c C-c' does with point in the line.
+    ("^[A-Z]+[ \t]+\\S-+[^\n]*"
+     (0 (progn (heks/http--mouse-line (match-beginning 0) (match-end 0)) nil)))
     ("[?&]\\([A-Za-z0-9_.-]+\\)=" 1 font-lock-variable-name-face t)
     ("[ \t]\\(HTTP/[0-9.]+\\)[ \t]*$" 1 'shadow)
     ("^\\(?:Authorization\\|Proxy-Authorization\\|Cookie\\|X-Api-Key\\|X-Auth-Token\\|X-Access-Token\\):[ \t]*\\(.*\\)$"
@@ -640,6 +679,15 @@ the directives, and a JSON body.")
         (message "✓ %d, as expected (%s)" status expected)
       (message "✗ expected %s, got %d" expected status))))
 
+(defun heks/http-copy-body ()
+  "Copy the body of the response this buffer shows, pretty-printed when it is JSON."
+  (interactive)
+  (let ((body (or (plist-get heks/http--response :body) "")))
+    (if (string-empty-p body)
+        (message "There is no body to copy")
+      (kill-new (heks/http--pretty body))
+      (message "Copied the body (%d characters)" (length body)))))
+
 (defun heks/http-assert (expected)
   "Expect EXPECTED -- `200', `2xx' or `200, 404' -- of this request from now on."
   (interactive (list (read-string "Expect status: "
@@ -649,9 +697,9 @@ the directives, and a JSON body.")
   (puthash (heks/http--request-key heks/http--request) expected heks/http--expectations)
   (heks/http--check heks/http--request heks/http--response))
 
-(defun heks/http--append-block (block)
-  "Add BLOCK to the project's `requests.http' and return the file."
-  (let ((file (expand-file-name "requests.http" (heks/http--key))))
+(defun heks/http--append-block (block &optional into)
+  "Add BLOCK to INTO, the project's `requests.http' by default, and return the file."
+  (let ((file (or into (expand-file-name "requests.http" (heks/http--key)))))
     (with-temp-buffer
       (when (file-exists-p file) (insert-file-contents file))
       (goto-char (point-max))
@@ -674,11 +722,57 @@ the directives, and a JSON body.")
   (interactive)
   (heks/http--edit heks/http--request (plist-get heks/http--request :method)))
 
+(defun heks/http--click (command)
+  "Run COMMAND, which is what the button that was clicked stands for."
+  (call-interactively command))
+
+(defun heks/http--button (key label command)
+  "Return LABEL as a button that runs COMMAND, with its KEY written beside it.
+
+A button is the key it names: a click and a keystroke reach the same command,
+and the label says which key it is, so a person who came for the mouse learns
+the keyboard on the way."
+  (buttonize (format "[%s (%s)]" label key) #'heks/http--click command
+             (format "%s (%s)" label key)))
+
+(defconst heks/http-response-buttons
+  '(("g" "Send again" heks/openapi-response-again)
+    ("e" "Edit" heks/http-edit)
+    ("s" "Save" heks/http-save)
+    ("w" "Copy as curl" heks/openapi-response-copy-curl)
+    ("y" "Copy the body" heks/http-copy-body)
+    ("j" "Filter" heks/http-filter)
+    ("p" "Copy a path" heks/http-copy-path)
+    ("c" "Capture" heks/http-capture)
+    ("d" "Diff" heks/http-diff)
+    ("a" "Expect" heks/http-assert)
+    ("h" "History" heks/http-history)
+    ("?" "Menu" heks/http-response-menu-open))
+  "The row a response buffer opens with, as (KEY LABEL COMMAND).")
+
+(defun heks/http--response-buttons ()
+  "Return the row of buttons a response buffer opens with."
+  (concat (mapconcat (lambda (entry) (apply #'heks/http--button entry))
+                     heks/http-response-buttons " ")
+          "\n"))
+
+(defun heks/http--add-buttons ()
+  "Put the row of buttons at the top of the response buffer this is called in.
+
+Under the title and above the answer, so that the two things a person does
+with an answer -- send it again, or read it -- are the first line in view."
+  (let ((inhibit-read-only t))
+    (save-excursion
+      (goto-char (point-min))
+      (forward-line 2)
+      (insert (heks/http--response-buttons) "\n"))))
+
 (defun heks/http--on-response (title request response)
   "Remember the answer, and say whether it is the one expected: a response hook."
   (setq heks/http--request request heks/http--response response)
   (heks/http--record title request response)
-  (heks/http--check request response))
+  (heks/http--check request response)
+  (heks/http--add-buttons))
 
 (add-hook 'heks/openapi-response-hook #'heks/http--on-response)
 (setq heks/openapi-capture-function #'heks/http-capture-value)
@@ -693,6 +787,7 @@ the directives, and a JSON body.")
     (define-key map "a" #'heks/http-assert)
     (define-key map "s" #'heks/http-save)
     (define-key map "e" #'heks/http-edit)
+    (define-key map "y" #'heks/http-copy-body)
     (define-key map "h" #'heks/http-history)
     (define-key map "?" #'heks/http-response-menu-open)))
 
@@ -833,6 +928,86 @@ It is added to the project's `requests.http' with its secrets as
     (let ((choice (cdr (assoc (completing-read "Send: " (mapcar #'car candidates) nil t) candidates))))
       (heks/http--send-block (car choice) (cdr choice)))))
 
+(defvar-local heks/http-collection--requests nil
+  "The request of each row of the project's request list.")
+
+(defvar heks/http-collection-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "RET") #'heks/http-collection-send)
+    (define-key map [mouse-1] #'heks/http-collection-click)
+    (define-key map [mouse-2] #'heks/http-collection-click)
+    (define-key map "e" #'heks/http-collection-visit)
+    (define-key map "g" #'heks/http-requests)
+    (define-key map "q" #'quit-window)
+    map)
+  "Keys of the list of this project's requests.")
+
+(define-derived-mode heks/http-collection-mode tabulated-list-mode "Requests"
+  "Every request in this project's `.http' files, one row each.
+
+\\{heks/http-collection-mode-map}"
+  (setq tabulated-list-format [("Method" 7 t) ("Name" 32 t) ("URL" 46 t) ("File" 18 t)]
+        tabulated-list-padding 1))
+
+(defun heks/http-requests ()
+  "List this project's requests, to send one with a click or `RET'.
+
+Every request of every `.http' file of the project -- its root and its `http'
+directory -- is a row: the method, the name written above it, the URL and the
+file it lives in.  `RET' or a click sends the row, `e' opens the file where
+the request is written, `g' reads the files again, and `C-c a h' is the menu
+this list belongs to."
+  (interactive)
+  (let ((requests nil) (rows nil) (number 0))
+    (dolist (file (heks/http-files))
+      (let* ((text (with-temp-buffer (insert-file-contents file) (buffer-string)))
+             (variables (heks/http-file-variables text)))
+        (dolist (block (heks/http-parse text))
+          (setq number (1+ number)
+                requests (append requests (list (list :block block :variables variables :file file)))
+                rows (cons (list number
+                                 (vector (plist-get block :method)
+                                         (plist-get block :name)
+                                         (plist-get block :url)
+                                         (file-name-nondirectory file)))
+                           rows)))))
+    (unless rows
+      (user-error "No requests in this project's .http files: C-c a h n opens one"))
+    (with-current-buffer (get-buffer-create "*HTTP requests*")
+      (heks/http-collection-mode)
+      (setq heks/http-collection--requests requests
+            tabulated-list-entries (nreverse rows))
+      (tabulated-list-init-header)
+      (tabulated-list-print)
+      (pop-to-buffer (current-buffer)))))
+
+(defun heks/http--collection-request ()
+  "Return what the row at point of the request list holds."
+  (or (nth (1- (or (tabulated-list-get-id) 0)) heks/http-collection--requests)
+      (user-error "There is no request here")))
+
+(defun heks/http-collection-send ()
+  "Send the request of the row at point."
+  (interactive)
+  (let ((entry (heks/http--collection-request)))
+    (heks/http--send-block (plist-get entry :block) (plist-get entry :variables))))
+
+(defun heks/http-collection-click (event)
+  "Send the request of the row EVENT clicked."
+  (interactive "e")
+  (mouse-set-point event)
+  (heks/http-collection-send))
+
+(defun heks/http-collection-visit ()
+  "Open the file at the place the request of the row at point is written."
+  (interactive)
+  (let* ((entry (heks/http--collection-request))
+         (name (plist-get (plist-get entry :block) :name)))
+    (pop-to-buffer (find-file-noselect (plist-get entry :file)))
+    (goto-char (point-min))
+    (when (re-search-forward (format "^###[ \t]*%s[ \t]*$" (regexp-quote (or name ""))) nil t)
+      (beginning-of-line))))
+
 (defconst heks/http--template
   "@base = {{base}}\n\n### an example\n# @expect 2xx\nGET {{base}}/health\nAccept: application/json\n"
   "What a new request file holds.")
@@ -845,6 +1020,317 @@ It is added to the project's `requests.http' with its secrets as
     (when (zerop (buffer-size))
       (insert heks/http--template)
       (goto-char (point-min)))))
+
+;;
+;; ====== Postman collections, in and out ======
+;;
+
+;; A Postman collection is what somebody else's API arrives as: folders of
+;; requests, each with its method, headers, body and credential, and a list
+;; of variables the collection names.  None of that needs Postman to read or
+;; to run: the collection becomes the `.http' file this module already sends,
+;; and the `.http' file becomes a collection again, so the two tools are two
+;; ends of one file rather than two places requests live.
+
+(defun heks/http--postman-get (object key)
+  "Return what the JSON OBJECT gives KEY, or nil.
+
+JSON is read into alists whose keys are symbols, so a key is asked for with
+`assq'; an object that is not one -- a value where a list was expected -- is
+nil rather than an error, because a collection is somebody else's file."
+  (and (consp object) (cdr (assq (intern key) object))))
+
+(defun heks/http--postman-yes-p (object key)
+  "Return whether OBJECT says KEY is true, and nothing else.
+
+JSON's `false' is the symbol `:false' here, which is a value like any other:
+a header a collection keeps says `disabled: false' as often as it says
+nothing at all, and both mean it is there."
+  (eq (heks/http--postman-get object key) t))
+
+(defun heks/http--postman-false-p (object key)
+  "Return whether OBJECT says KEY is JSON false."
+  (eq (heks/http--postman-get object key) :false))
+
+(defun heks/http--postman-list (value)
+  "Return VALUE, whatever JSON made of it, as a list of strings."
+  (cond ((null value) nil)
+        ((stringp value) (list value))
+        ((listp value) (mapcar (lambda (item) (if (stringp item) item (format "%s" item))) value))
+        (t (append value nil))))
+
+(defun heks/http--postman-url (url)
+  "Return the URL a Postman `url' holds, as text."
+  (cond
+   ((stringp url) url)
+   ((heks/http--postman-get url "raw") (heks/http--postman-get url "raw"))
+   ((heks/http--postman-get url "host")
+    (let ((path (heks/http--postman-list (heks/http--postman-get url "path")))
+          (port (heks/http--postman-get url "port")))
+      (concat (or (heks/http--postman-get url "protocol") "https") "://"
+              (string-join (heks/http--postman-list (heks/http--postman-get url "host")) ".")
+              (if port (format ":%s" port) "")
+              (if path (concat "/" (string-join path "/")) ""))))))
+
+(defun heks/http--postman-auth-value (auth type key)
+  "Return what the TYPE auth of AUTH says KEY is, or nil."
+  (seq-some (lambda (pair)
+              (and (equal (heks/http--postman-get pair "key") key)
+                   (heks/http--postman-get pair "value")))
+            (heks/http--postman-list (heks/http--postman-get auth type))))
+
+(defun heks/http--postman-credentials (auth)
+  "Return the headers and query pairs a Postman AUTH asks for, as a plist.
+
+What a credential is written as is the variable the collection named --
+`{{TOKEN}}', `{{API_KEY}}' -- so that importing a collection does not also
+import somebody's token."
+  (pcase (heks/http--postman-get auth "type")
+    ("bearer"
+     (list :headers (list (cons "Authorization"
+                                (format "Bearer %s"
+                                        (or (heks/http--postman-auth-value auth "bearer" "token")
+                                            "{{TOKEN}}"))))))
+    ("basic"
+     ;; Postman holds the two halves of Basic, and what is sent is their
+     ;; base64: the variable is that encoding of them, not a password here.
+     (list :headers (list (cons "Authorization" "Basic {{BASIC_AUTH}}"))))
+    ("apikey"
+     (let ((key (or (heks/http--postman-auth-value auth "apikey" "key") "X-Api-Key"))
+           (value (or (heks/http--postman-auth-value auth "apikey" "value") "{{API_KEY}}")))
+       (if (equal (heks/http--postman-auth-value auth "apikey" "in") "query")
+           (list :query (list (format "%s=%s" key value)))
+         (list :headers (list (cons key value))))))
+    ("oauth2"
+     (list :headers (list (cons "Authorization" "Bearer {{ACCESS_TOKEN}}"))))
+    (_ nil)))
+
+(defun heks/http--postman-body (body)
+  "Return the request body a Postman BODY asks for, as text, or nil."
+  (pcase (heks/http--postman-get body "mode")
+    ("raw" (heks/http--postman-get body "raw"))
+    ("urlencoded"
+     (string-join
+      (delq nil (mapcar (lambda (field)
+                          (unless (heks/http--postman-yes-p field "disabled")
+                            (format "%s=%s" (heks/http--postman-get field "key")
+                                    (or (heks/http--postman-get field "value") ""))))
+                        (heks/http--postman-list (heks/http--postman-get body "urlencoded"))))
+      "&"))
+    (_ nil)))
+
+(defun heks/http--postman-block (item prefix auth)
+  "Return the `.http' block the Postman ITEM asks for, or nil when it is a folder.
+
+PREFIX is the names of the folders above it, which are part of the request's
+name, and AUTH is the collection's own credential, which the request may
+override with one of its own or turn off with `noauth'."
+  (when-let* ((request (let ((request (heks/http--postman-get item "request")))
+                         (cond ((stringp request) (list (cons 'url request)))
+                               ((consp request) request)))))
+    (let* ((own (heks/http--postman-get request "auth"))
+           (credentials (heks/http--postman-credentials (or own auth)))
+           (url (heks/http--postman-url (heks/http--postman-get request "url")))
+           (query (plist-get credentials :query))
+           (headers (append
+                     (delq nil (mapcar (lambda (header)
+                                         (let ((key (heks/http--postman-get header "key")))
+                                           (and key (not (heks/http--postman-yes-p header "disabled"))
+                                                (cons key (or (heks/http--postman-get header "value") "")))))
+                                       (heks/http--postman-list
+                                        (heks/http--postman-get request "header"))))
+                     (plist-get credentials :headers))))
+      (when url
+        (list :name (string-join
+                     (append prefix (list (or (heks/http--postman-get item "name") "request")))
+                     " / ")
+              :method (upcase (or (heks/http--postman-get request "method") "GET"))
+              :url (if query (concat url (if (string-match-p "?" url) "&" "?")
+                                     (string-join query "&"))
+                     url)
+              :headers headers
+              :body (heks/http--postman-body (heks/http--postman-get request "body")))))))
+
+(defun heks/http--postman-blocks (items prefix auth)
+  "Return the `.http' blocks of the Postman ITEMS, in the order they are written."
+  (mapcan (lambda (item)
+            (if-let* ((children (heks/http--postman-get item "item")))
+                (heks/http--postman-blocks
+                 children
+                 (append prefix (list (or (heks/http--postman-get item "name") "folder")))
+                 auth)
+              (let ((block (heks/http--postman-block item prefix auth)))
+                (and block (list block)))))
+          (heks/http--postman-list items)))
+
+(defun heks/http--postman-values (pairs)
+  "Split PAIRS, a list of (NAME . VALUE), into what is written and what is kept.
+Return (WRITTEN . SECRETS): a value whose name says it is a secret is kept for
+this session and never written to a file."
+  (let (written secrets)
+    (dolist (pair pairs)
+      (if (string-match-p heks/http-secret-variable-names (car pair))
+          (push pair secrets)
+        (push pair written)))
+    (cons (nreverse written) (nreverse secrets))))
+
+(defun heks/http--keep-variable-secrets (pairs)
+  "Keep PAIRS' values for this session, under the variable name they are read from."
+  (dolist (pair pairs)
+    (setf (alist-get (heks/http--env-name (car pair)) heks/http--session-secrets nil nil #'equal)
+          (cdr pair))))
+
+(defun heks/http--write-variables (file pairs)
+  "Write PAIRS, a list of (NAME . VALUE), as `@NAME = VALUE' lines into FILE.
+
+The lines go after the variables FILE already has: a file's own preamble is
+what a `.http' file keeps its values in, and a block of them is not a request."
+  (let* ((text (if (file-exists-p file)
+                   (with-temp-buffer (insert-file-contents file) (buffer-string))
+                 ""))
+         (lines (split-string text "\n"))
+         (count 0))
+    (while (and (nth count lines)
+                (string-match-p "\\`@[A-Za-z_][A-Za-z0-9_]*[ \t]*=" (nth count lines)))
+      (setq count (1+ count)))
+    (write-region
+     (string-join (append (seq-take lines count)
+                          (mapcar (lambda (pair) (format "@%s = %s" (car pair) (cdr pair)))
+                                  pairs)
+                          (seq-drop lines count))
+                  "\n")
+     nil file nil 'silent)))
+
+(defun heks/http-postman-import (file &optional target)
+  "Add what a Postman FILE holds -- a collection or an environment -- to TARGET.
+
+A collection becomes the requests it describes: a folder is part of a
+request's name, a bearer or API-key credential becomes a header whose value is
+the `{{variable}}' the collection named, and the collection's variables become
+the file's `@name = value' lines.  An environment becomes those lines too.
+
+What arrives under a name that says it is a secret -- `ACCESS_TOKEN' -- is not
+written: it is kept for this session and read from the environment afterwards,
+so that no token lands in a file a commit could carry.
+
+TARGET is the project's `requests.http' by default, and is returned; what was
+done is said in the echo area."
+  (interactive
+   (list (read-file-name "Postman file: " nil nil t nil
+                         (lambda (name) (string-match-p "\\.json\\'" name)))
+         (and current-prefix-arg
+              (expand-file-name
+               (read-file-name "Into: " (heks/http--key) nil nil "requests.http")))))
+  (let* ((name (abbreviate-file-name file))
+         (target (expand-file-name (or target (expand-file-name "requests.http" (heks/http--key)))))
+         (document (heks/http--json (with-temp-buffer (insert-file-contents file) (buffer-string)))))
+    (unless document
+      (user-error "%s is not JSON" name))
+    (cond
+     ((heks/http--postman-get document "item")
+      (let* ((blocks (heks/http--postman-blocks (heks/http--postman-get document "item") nil
+                                                (heks/http--postman-get document "auth")))
+             (values (heks/http--postman-values
+                      (delq nil (mapcar (lambda (variable)
+                                          (let ((value (heks/http--postman-get variable "value")))
+                                            (and value (not (string-empty-p value))
+                                                 (cons (heks/http--postman-get variable "key") value))))
+                                        (heks/http--postman-list
+                                         (heks/http--postman-get document "variable")))))))
+        (unless blocks
+          (user-error "%s describes no requests" name))
+        (heks/http--write-variables target (car values))
+        (heks/http--keep-variable-secrets (cdr values))
+        (dolist (block blocks)
+          (heks/http--append-block block target))
+        (message "Imported %d request%s into %s%s"
+                 (length blocks) (if (= 1 (length blocks)) "" "s")
+                 (abbreviate-file-name target)
+                 (if (cdr values)
+                     (format ", %d secret%s kept for this session"
+                             (length (cdr values)) (if (= 1 (length (cdr values))) "" "s"))
+                   ""))))
+     ((heks/http--postman-get document "values")
+      (let* ((values (heks/http--postman-values
+                      (delq nil (mapcar (lambda (variable)
+                                          (let ((value (heks/http--postman-get variable "value")))
+                                            (and value (not (string-empty-p value))
+                                                 (not (heks/http--postman-false-p variable "enabled"))
+                                                 (cons (heks/http--postman-get variable "key") value))))
+                                        (heks/http--postman-list
+                                         (heks/http--postman-get document "values")))))))
+        (heks/http--write-variables target (car values))
+        (heks/http--keep-variable-secrets (cdr values))
+        (message "Imported %d value%s into %s%s"
+                 (length (car values)) (if (= 1 (length (car values))) "" "s")
+                 (abbreviate-file-name target)
+                 (if (cdr values)
+                     (format ", %d secret%s kept for this session"
+                             (length (cdr values)) (if (= 1 (length (cdr values))) "" "s"))
+                   ""))))
+     (t (user-error "%s is neither a Postman collection nor an environment" name)))
+    target))
+
+(defun heks/http--postman-item (block)
+  "Return the request BLOCK as a Postman item."
+  (let ((body (plist-get block :body)))
+    (list (cons 'name (plist-get block :name))
+          (cons 'request
+                (append
+                 (list (cons 'method (plist-get block :method))
+                       (cons 'header (vconcat (mapcar (lambda (header)
+                                                        (list (cons 'key (car header))
+                                                              (cons 'value (cdr header))))
+                                                      (plist-get block :headers))))
+                       (cons 'url (list (cons 'raw (plist-get block :url)))))
+                 (when body
+                   (list (cons 'body
+                               (append (list (cons 'mode "raw") (cons 'raw body))
+                                       (when (heks/http--json body)
+                                         (list (cons 'options
+                                                     (list (cons 'raw
+                                                                 (list (cons 'language "json"))))))))))))))))
+
+(defun heks/http--postman-collection (name blocks variables)
+  "Return a Postman v2.1 collection of BLOCKS and VARIABLES, as JSON text.
+
+A variable is written by its name with the value left here: a collection is
+a document people pass around, and what is written in the project's own file
+is not what travels in it."
+  (json-serialize
+   (list (cons 'info (list (cons 'name name)
+                           (cons 'schema "https://schema.getpostman.com/json/collection/v2.1.0/collection.json")))
+         (cons 'item (vconcat (mapcar #'heks/http--postman-item blocks)))
+         (cons 'variable (vconcat (mapcar (lambda (variable)
+                                            (list (cons 'key (car variable)) (cons 'value "")))
+                                          variables))))))
+
+(defun heks/http-postman-export (file)
+  "Write this project's requests to FILE as a Postman collection, and return it.
+
+The requests are the ones in the project's `.http' files, in the order they
+are written, and the collection's variables are the names the files' `@name'
+lines give, with their values left behind: a collection is handed to somebody
+else, and no value of this project's is theirs to read."
+  (interactive (list (expand-file-name
+                      (read-string "Collection file: " "pets.postman_collection.json")
+                      (heks/http--key))))
+  (let ((blocks nil) (variables nil) (key (heks/http--key)))
+    (dolist (source (heks/http-files))
+      (let ((text (with-temp-buffer (insert-file-contents source) (buffer-string))))
+        (setq blocks (append blocks (heks/http-parse text)))
+        (dolist (variable (heks/http-file-variables text))
+          (unless (member (car variable) (mapcar #'car variables))
+            (push variable variables)))))
+    (unless blocks
+      (user-error "No requests in this project's .http files"))
+    (write-region (heks/http--postman-collection
+                   (file-name-nondirectory (directory-file-name key))
+                   blocks (nreverse variables))
+                  nil file nil 'silent)
+    (message "Exported %d request%s to %s" (length blocks)
+             (if (= 1 (length blocks)) "" "s") (abbreviate-file-name file))
+    file))
 
 ;;
 ;; ====== Smoke ======
@@ -882,6 +1368,8 @@ Without any written, a success is 2xx."
 (defvar heks/http-smoke-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "RET") #'heks/http-smoke-open)
+    (define-key map [mouse-1] #'heks/http-smoke-click)
+    (define-key map [mouse-2] #'heks/http-smoke-click)
     (define-key map "g" #'heks/http-smoke)
     (define-key map "q" #'quit-window)
     map)
@@ -900,6 +1388,12 @@ Without any written, a success is 2xx."
   (let ((request (nth (1- (or (tabulated-list-get-id) 0)) heks/http-smoke--requests)))
     (unless request (user-error "That one was not sent"))
     (heks/http--send request (format "%s %s" (plist-get request :method) (plist-get request :shown-url)))))
+
+(defun heks/http-smoke-click (event)
+  "Send the row of the smoke table EVENT clicked again."
+  (interactive "e")
+  (mouse-set-point event)
+  (heks/http-smoke-open))
 
 (defun heks/http--smoke-show (rows requests)
   "Show the smoke ROWS, a vector each, and keep the REQUESTS they came from."

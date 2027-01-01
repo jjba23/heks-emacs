@@ -1,0 +1,11 @@
+{
+  "id": "3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c",
+  "name": "tst",
+  "_postman_variable_scope": "environment",
+  "values": [
+    {"key": "baseUrl", "value": "https://tst.example.com", "enabled": true},
+    {"key": "pageSize", "value": "25", "enabled": true},
+    {"key": "ACCESS_TOKEN", "value": "s3cr3t-value", "enabled": true},
+    {"key": "unused", "value": "x", "enabled": false}
+  ]
+}

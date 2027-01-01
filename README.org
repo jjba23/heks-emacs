@@ -123,6 +123,19 @@ Two stills from the same GIF recording:
   an [[https://www.openapis.org/][OpenAPI]] specification or a plain text file
   as a themed HTML page with no network, and ~C-c r P~ turns the same document
   into a deck.
+- *A workbench for APIs.* ~C-c a h~ is a project's HTTP tool: complete over the
+  operations an [[https://www.openapis.org/][OpenAPI]] specification declares,
+  answer what they take, send them with ~curl~ and read the answer as an outline
+  with the equivalent ~curl~ command under it.  ~C-c a f~ lists the project's
+  ~.http~ requests as rows -- method, name, URL, file -- to send with a click or
+  ~RET~; ~C-c a v~ reads a specification as a folding outline whose operations
+  each end in a ~▶ Call~ button; and a response opens with a row of buttons,
+  ~[Send again (g)]~, ~[Copy as curl (w)]~, ~[Filter (j)]~ and the rest, each
+  naming the key that does the same thing, so the mouse and the keyboard reach
+  one set of commands.  Postman collections and environments are imported into
+  that ~.http~ file with ~C-c a i~ (tokens kept out of it) and the project's
+  requests exported as a collection with ~C-c a w~.
+  [[file:docs/modules.org][docs/modules.org]] says what each one does.
 - *Debugging that knows the language:* Guile and Artanis in Geiser's REPL and
   debugger, C and
   [[https://www.gtk.org/][GTK 4]] under [[https://sourceware.org/gdb/][gdb]] with

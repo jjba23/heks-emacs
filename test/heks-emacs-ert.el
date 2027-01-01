@@ -6295,6 +6295,254 @@ logged rather than shown at every start."
 
 
 
+
+;;
+;; Postman in and out, and buttons beside the keys.
+;;
+
+(defun heks-ert--fixture (name)
+  "Return the path of the fixture called NAME."
+  (expand-file-name name heks-ert--fixtures))
+
+(defun heks-ert--file-text (file)
+  "Return what FILE holds."
+  (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(ert-deftest heks/http/a-postman-collection-becomes-requests-in-a-http-file ()
+  (let* ((directory (heks-ert--temp-directory))
+         (default-directory directory)
+         (heks/http--session-secrets nil)
+         file text blocks)
+    (unwind-protect
+        (progn
+          (setq file (heks/http-postman-import (heks-ert--fixture "postman-petstore.json"))
+                text (heks-ert--file-text file)
+                blocks (heks/http-parse text))
+          (should (equal file (expand-file-name "requests.http" directory)))
+          ;; a folder is part of the name, so two requests called the same
+          ;; thing in two folders are two requests
+          (should (equal (mapcar (lambda (block) (plist-get block :name)) blocks)
+                         '("Pets / List pets" "Pets / Find a pet" "New pet" "Login")))
+          (should (equal (mapcar (lambda (block) (plist-get block :method)) blocks)
+                         '("GET" "GET" "POST" "POST")))
+          (should (equal (plist-get (nth 0 blocks) :url) "{{baseUrl}}/pets"))
+          (should (equal (plist-get (nth 1 blocks) :url) "{{baseUrl}}/pets/{{id}}"))
+          ;; the collection's bearer token arrives as the variable it named,
+          ;; not as a token written down
+          (should (equal (plist-get (nth 0 blocks) :headers)
+                         '(("Accept" . "application/json")
+                           ("Authorization" . "Bearer {{TOKEN}}"))))
+          (should (equal (plist-get (nth 2 blocks) :body) "{\"name\": \"Rex\"}"))
+          ;; a header the collection disabled is not one
+          (should-not (assoc "X-Debug" (plist-get (nth 2 blocks) :headers)))
+          ;; `noauth' on a request wins over the collection's own auth
+          (should-not (assoc "Authorization" (plist-get (nth 3 blocks) :headers)))
+          ;; the collection's variables are the file's
+          (should (equal (heks/http-file-variables text)
+                         '(("baseUrl" . "http://localhost:8080")))))
+      (delete-directory directory t))))
+
+(ert-deftest heks/http/a-postman-environment-keeps-its-secrets-out-of-the-file ()
+  (let* ((directory (heks-ert--temp-directory))
+         (default-directory directory)
+         (heks/http--session-secrets nil)
+         file text)
+    (unwind-protect
+        (progn
+          (setq file (heks/http-postman-import (heks-ert--fixture "postman-environment.json"))
+                text (heks-ert--file-text file))
+          (should (equal (heks/http-file-variables text)
+                         '(("baseUrl" . "https://tst.example.com") ("pageSize" . "25"))))
+          ;; a value whose name says it is a secret is kept for this session
+          ;; and is never written where a commit could carry it
+          (should-not (string-match-p "s3cr3t-value" text))
+          (should (equal (funcall (heks/http--resolver nil) "ACCESS_TOKEN") "s3cr3t-value"))
+          ;; a value the environment disabled is not imported at all
+          (should-not (string-match-p "unused" text)))
+      (delete-directory directory t))))
+
+(ert-deftest heks/http/the-requests-of-a-project-are-exported-as-a-collection ()
+  (let* ((directory (heks-ert--temp-directory))
+         (default-directory directory)
+         (written (expand-file-name "requests.http" directory))
+         (exported (expand-file-name "pets.postman_collection.json" directory))
+         (heks/http--session-secrets nil))
+    (unwind-protect
+        (progn
+          (write-region (concat "@baseUrl = http://localhost:8080\n\n"
+                                "### List pets\n# @expect 2xx\n"
+                                "GET {{baseUrl}}/pets\nAccept: application/json\n\n"
+                                "### New pet\nPOST {{baseUrl}}/pets\n"
+                                "Content-Type: application/json\n\n{\"name\": \"Rex\"}\n")
+                        nil written nil 'silent)
+          (let* ((returned (heks/http-postman-export exported))
+                 (json (heks-ert--file-text returned))
+                 (document (json-parse-string json :object-type 'alist :array-type 'list))
+                 (items (alist-get 'item document))
+                 (info (alist-get 'info document)))
+            (should (equal returned exported))
+            (should (equal (alist-get 'name info)
+                           (file-name-nondirectory (directory-file-name directory))))
+            (should (string-match-p "collection/v2.1.0" (alist-get 'schema info)))
+            (should (equal (mapcar (lambda (item) (alist-get 'name item)) items)
+                           '("List pets" "New pet")))
+            (should (equal (mapcar (lambda (item)
+                                     (alist-get 'method (alist-get 'request item)))
+                                   items)
+                           '("GET" "POST")))
+            (should (equal (alist-get 'raw (alist-get 'url (alist-get 'request (nth 0 items))))
+                           "{{baseUrl}}/pets"))
+            (should (equal (alist-get 'raw (alist-get 'body (alist-get 'request (nth 1 items))))
+                           "{\"name\": \"Rex\"}"))
+            (should (equal (mapcar (lambda (variable) (alist-get 'key variable))
+                                   (alist-get 'variable document))
+                           '("baseUrl")))
+            ;; what is written down here does not travel in the collection
+            (should-not (string-match-p "localhost:8080" json))
+            ;; and importing it again gives the same requests back
+            (let ((round (heks/http-parse
+                          (heks-ert--file-text (heks/http-postman-import exported "round.http")))))
+              (should (equal (mapcar (lambda (block) (plist-get block :name)) round)
+                             '("List pets" "New pet"))))))
+      (delete-directory directory t))))
+
+(ert-deftest heks/http/a-response-is-a-row-of-buttons-that-name-their-key ()
+  (let (shown buttons)
+    (cl-letf (((symbol-function 'pop-to-buffer) (lambda (buffer &rest _) (setq shown buffer))))
+      (heks/openapi--show-response
+       "GET /pets"
+       (list :method "GET" :url "https://x.test/pets" :shown-url "https://x.test/pets"
+             :headers nil :secrets nil)
+       (list :status 200 :reason "OK" :elapsed 0.01
+             :headers '(("content-type" . "application/json")) :body "{\"a\":1}")
+       #'ignore))
+    (unwind-protect
+        (with-current-buffer shown
+          (goto-char (point-min))
+          (while (< (point) (point-max))
+            (if-let* ((button (button-at (point))))
+                (progn (push button buttons)
+                       (goto-char (button-end button)))
+              (forward-char 1)))
+          (should (>= (length buttons) 10))
+          (setq buttons (nreverse buttons))
+          ;; Every button says the key that does the same thing, and that key
+          ;; does it: the mouse and the keyboard are one interface.
+          (dolist (button buttons)
+            (let* ((label (button-label button))
+                   (key (and (string-match "(\\S-+)\\]" label) (substring (match-string 0 label) 1 -2))))
+              (should key)
+              (should (eq (key-binding (kbd key)) (button-get button 'button-data)))
+              (should (eq (button-get button 'action) #'heks/http--click))))
+          ;; the first says how to send it again, and says the key
+          (should (equal (button-label (car buttons)) "[Send again (g)]")))
+      (when (buffer-live-p shown)
+        (with-current-buffer shown (set-buffer-modified-p nil))
+        (kill-buffer shown)))))
+
+(ert-deftest heks/http/request-lines-are-clicked-to-send-them ()
+  (with-temp-buffer
+    (heks/http-mode)
+    (insert "### one\nGET https://x.test/pets\nAccept: application/json\n\n"
+            "### two\nPOST https://x.test/pets\n\n{\"a\": 1}\n")
+    (font-lock-mode 1)
+    (font-lock-ensure)
+    (goto-char (point-min))
+    (search-forward "POST ")
+    (goto-char (match-beginning 0))
+    ;; the line is a target: it says so, and a click sends it
+    (should (eq (get-text-property (point) 'keymap) heks/http--line-map))
+    (should (get-text-property (point) 'mouse-face))
+    (should (string-match-p "sends" (or (get-text-property (point) 'help-echo) "")))
+    (should (eq (lookup-key heks/http--line-map [mouse-1]) #'heks/http-mouse-send))
+    (should (eq (lookup-key heks/http--line-map [mouse-2]) #'heks/http-mouse-send))
+    ;; and the key that does it is still the one a person types
+    (should (eq (key-binding (kbd "C-c C-c")) #'heks/http-send-at-point))))
+
+(ert-deftest heks/http/a-smoke-row-is-clicked-to-send-it-again ()
+  (with-temp-buffer
+    (heks/http-smoke-mode)
+    (should (eq (lookup-key heks/http-smoke-mode-map [mouse-1]) #'heks/http-smoke-click))
+    (should (eq (lookup-key heks/http-smoke-mode-map [mouse-2]) #'heks/http-smoke-click))
+    (should (eq (key-binding (kbd "RET")) #'heks/http-smoke-open))))
+
+(ert-deftest heks/openapi/an-operation-heading-is-a-button-that-calls-it ()
+  (skip-unless (require 'yaml nil t))
+  (let ((source (find-file-noselect (heks-ert--fixture "openapi-orders.yaml")))
+        preview)
+    (unwind-protect
+        (progn
+          (setq preview (heks/openapi-preview--update source))
+          (with-current-buffer preview
+            (goto-char (point-min))
+            (search-forward "** POST /orders")
+            (search-forward "▶ Call")
+            (goto-char (match-beginning 0))
+            (let ((button (button-at (point))))
+              (should button)
+              (should (eq (button-get button 'action) #'heks/openapi-preview-call))
+              ;; it says the key that does the same thing where point is
+              (should (eq (key-binding (kbd "x")) #'heks/openapi-preview-execute))
+              (should (string-match-p "x" (button-get button 'help-echo))))
+            ;; the outline itself is untouched: the button is added to the
+            ;; buffer a person reads, not to the text a document becomes
+            (should-not (string-match-p "▶" (heks-ert--orders-org)))))
+      (when (buffer-live-p preview) (kill-buffer preview))
+      (kill-buffer source))))
+
+(ert-deftest heks/http/the-projects-requests-are-a-table-to-click ()
+  (let* ((directory (heks-ert--temp-directory))
+         (default-directory directory)
+         shown)
+    (unwind-protect
+        (progn
+          (write-region (concat "### One\nGET https://x.test/one\nAccept: application/json\n\n"
+                                "### Two\nPOST https://x.test/two\n\n{\"a\": 1}\n")
+                        nil (expand-file-name "requests.http" directory) nil 'silent)
+          (cl-letf (((symbol-function 'pop-to-buffer) (lambda (buffer &rest _) (setq shown buffer))))
+            (heks/http-requests))
+          (with-current-buffer shown
+            (should (derived-mode-p 'heks/http-collection-mode))
+            ;; every request is a row: the method, the name above it, the URL
+            ;; and the file it is written in
+            (should (equal (mapcar (lambda (row) (aref (cadr row) 1)) tabulated-list-entries)
+                           '("One" "Two")))
+            (should (equal (mapcar (lambda (row) (aref (cadr row) 0)) tabulated-list-entries)
+                           '("GET" "POST")))
+            ;; a click sends the row, and so do RET and the key that visits it
+            (should (eq (lookup-key heks/http-collection-mode-map [mouse-1])
+                        #'heks/http-collection-click))
+            (should (eq (key-binding (kbd "RET")) #'heks/http-collection-send))
+            (should (eq (key-binding (kbd "e")) #'heks/http-collection-visit))
+            (goto-char (point-min))
+            (should (= (tabulated-list-get-id) 1))
+            (should (equal (plist-get (plist-get (heks/http--collection-request) :block) :name)
+                           "One"))))
+      (when (buffer-live-p shown) (kill-buffer shown))
+      (delete-directory directory t))))
+
+(ert-deftest heks/menus/the-http-menu-offers-postman-and-the-rest ()
+  (require 'transient)
+  (should (fboundp 'heks/openapi-http-menu))
+  (dolist (entry '(("c" . heks/openapi-call)
+                   ("f" . heks/http-requests)
+                   ("n" . heks/http-open-file)
+                   ("p" . heks/http-paste-curl)
+                   ("h" . heks/http-history)
+                   ("s" . heks/http-smoke)
+                   ("e" . heks/openapi-environment)
+                   ("a" . heks/openapi-authorize)
+                   ("i" . heks/http-postman-import)
+                   ("x" . heks/http-postman-export)
+                   ("v" . heks/openapi-view-project)
+                   ("l" . heks/openapi-check)))
+    ;; `transient-get-suffix' hands back the class name and the plist the
+    ;; suffix was written as.
+    (should (eq (plist-get (cdr (transient-get-suffix 'heks/openapi-http-menu
+                                                      (car entry)))
+                           :command)
+                (cdr entry)))))
+
 (unless (getenv "HEKS_ERT_NO_RUN")
   (ert-run-tests-batch-and-exit))
 

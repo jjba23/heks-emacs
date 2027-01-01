@@ -2210,12 +2210,43 @@ property."
                       (mapconcat #'car heks/openapi-preview--credentials ", "))
             "not authorized (a)")))
 
+(defconst heks/openapi-preview--call-label "▶ Call"
+  "What the button at the end of an operation's heading says.")
+
+(defun heks/openapi-preview-call (position)
+  "Call the operation whose heading's button is at POSITION.
+
+The button is what a mouse is aimed at where `x' is what a keyboard is aimed
+at: both end up running the operation at point."
+  (interactive "d")
+  (goto-char (if (markerp position) (marker-position position) position))
+  (heks/openapi-preview-execute))
+
+(defun heks/openapi-preview--buttons ()
+  "Put a Call button at the end of every operation heading in this preview.
+
+A webhook is not one: the API calls it, so there is nowhere to send it.  The
+button is text with the properties of a button, so `mouse-1', `RET' and `TAB'
+reach it exactly as they reach any other button in Emacs."
+  (save-excursion
+    ;; No scope: the preview is a buffer of its own and visits no file, which
+    ;; is what the `file' scope asks for, so the buffer itself is the scope.
+    (org-map-entries
+     (lambda ()
+       (when (and (org-entry-get nil "PATH")
+                  (not (org-entry-get nil "WEBHOOK")))
+         (end-of-line)
+         (insert " " (buttonize heks/openapi-preview--call-label
+                                #'heks/openapi-preview-call nil
+                                "Call this operation (x)")))))))
+
 (defun heks/openapi-preview--fill (text)
   "Replace what the current preview says by TEXT, keeping its place in it."
   (let ((here (ignore-errors (org-entry-get nil "CUSTOM_ID" t)))
         (inhibit-read-only t))
     (erase-buffer)
     (insert text)
+    (heks/openapi-preview--buttons)
     (goto-char (point-min))
     (org-content 2)
     (org-cycle-hide-drawers 'all)
@@ -3476,14 +3507,27 @@ command that made the request."
 
 ;; Defined once transient is there, as the Kubernetes one is: requiring it
 ;; while this loads would load it ahead of Elpaca's activation.
+(defun heks/openapi--preview-value (variable)
+  "Return the first non-nil VARIABLE of a preview buffer, or nil.
+
+The state of a session -- the environment, the credentials -- is the
+preview's own, because that is the buffer a request is made from; the menu
+is opened from anywhere in the project, so it reads them from there."
+  (seq-some (lambda (buffer)
+              (and (eq (buffer-local-value 'major-mode buffer) 'heks/openapi-preview-mode)
+                   (buffer-local-value variable buffer)))
+            (buffer-list)))
+
 (defun heks/openapi--menu-title ()
-  "Return the title of the HTTP menu: which environment a request goes to."
-  (format "HTTP — %s"
-          (or (seq-some (lambda (buffer)
-                          (and (eq (buffer-local-value 'major-mode buffer) 'heks/openapi-preview-mode)
-                               (buffer-local-value 'heks/openapi-preview--server buffer)))
-                        (buffer-list))
-              "no environment chosen yet (e)")))
+  "Return the title of the HTTP menu: where a request goes and as whom."
+  (let ((credentials (heks/openapi--preview-value 'heks/openapi-preview--credentials)))
+    (format "HTTP — %s%s"
+            (or (heks/openapi--preview-value 'heks/openapi-preview--server)
+                "no environment chosen yet (e)")
+            (if credentials
+                (format "  │  authorized: %s"
+                        (mapconcat #'car credentials ", "))
+              ""))))
 ;; `transient-define-prefix' is a macro the byte-compiler needs `transient'
 ;; for; the interpreter expands it when `transient' loads.  `eval-when-compile'
 ;; is `progn' in interpreted code, which is how the modules are read, so
@@ -3493,18 +3537,25 @@ command that made the request."
   (require 'transient nil t))
 (with-eval-after-load 'transient
   (transient-define-prefix heks/openapi-http-menu ()
-    "Call the HTTP API this project describes."
+    "Call the HTTP API this project describes, and everything around the call."
     [:description heks/openapi--menu-title
-     [("c" "Call an operation" heks/openapi-call)
-      ("h" "History" heks/http-history)
-      ("f" "Saved requests" heks/http-saved)
+     ["Send"
+      ("c" "Call an operation" heks/openapi-call)
+      ("f" "This project's requests, listed" heks/http-requests)
+      ("n" "Request file" heks/http-open-file)
+      ("h" "History: send one again" heks/http-history)
       ("p" "Paste a curl command" heks/http-paste-curl)
-      ("w" "Copy this .http request as curl" heks/http-copy-curl)
-      ("n" "Request file" heks/http-open-file)]
-     [("e" "Environment" heks/openapi-environment)
+      ("w" "Copy this .http request as curl" heks/http-copy-curl)]
+     ["Where, and as whom"
+      ("e" "Environment" heks/openapi-environment)
       ("a" "Authorize" heks/openapi-authorize)
-      ("s" "Smoke run (every GET)" heks/http-smoke)
-      ("v" "Read the specification" heks/openapi-view-project)]]))
+      ("s" "Smoke run (every GET)" heks/http-smoke)]
+     ["Postman"
+      ("i" "Import a collection or an environment" heks/http-postman-import)
+      ("x" "Export this project as a collection" heks/http-postman-export)]
+     ["The specification"
+      ("v" "Read it as an outline" heks/openapi-view-project)
+      ("l" "Its problems, listed" heks/openapi-check)]]))
 
 (defun heks/openapi-http ()
   "Open the HTTP menu of this project's API."
@@ -3558,6 +3609,12 @@ and an `imenu' that lists the operations by tag."
          ("C-c a r" . heks/openapi-request)
          ("C-c a b" . heks/openapi-rest-block)
          ("C-c a h" . heks/openapi-http)
+         ;; Postman is the other end of the same file, so its two directions
+         ;; are keys of their own under the topic rather than only letters
+         ;; of the menu: `i' inserts, `w' writes.
+         ("C-c a f" . heks/http-requests)
+         ("C-c a i" . heks/http-postman-import)
+         ("C-c a w" . heks/http-postman-export)
          ;; The mode is turned on by the hooks above; the key is there for
          ;; the buffer the hooks do not reach -- a specification with an
          ;; extension nobody expects, or one being written from scratch.
