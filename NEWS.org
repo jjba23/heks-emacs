@@ -7,6 +7,12 @@ All notable changes to this project will be documented in this file. Changes are
 
 This project adheres loosely to [[https://semver.org/spec/v2.0.0.html][Semantic Versioning]].
 
+** v1.67.0 (2027-01-02)
+
+*** Changed
+
+- *A golden page for the agenda and for mail, with the clock to pin them.*  ~maak golden~ compares two more pages, and neither of them is a renderer: the day's agenda as ~C-c n d~ reads it over the notes in =test/fixtures/notes/= -- a note scheduled today, a birthday from =contacts.org=, two habits with their consistency graph, what is in progress and the inbox -- and the summary Gnus draws of =test/fixtures/mail/inbox.mbox=, with its threads, its box-drawing and the house summary line.  A page that says =In 2 d.:= or draws a habit graph 21 days wide says something else on every day the check runs, so ~heks-golden--now~ is 10:00 on 29 December 2026 while they are read, and the locale is pinned to ~C~.  Freezing that means standing in front of every function Org reads the clock through: ~current-time~, and ~time-since~, ~time-subtract~ and ~time-to-days~ beside it, which answer with the time of day themselves when they are given none -- pinning ~current-time~ alone left the habit graph on the machine's own date, which showed as a column that moved with the time zone.  The settings both pages are shaped by are this configuration's own, so ~heks-golden--configure~ stands in for ~use-package~ with the part that applies =:custom= and =:config=: a keyword added to ~org.el~ or a column added to ~mail.el~ reaches the page.  The harness loads its modules by file name rather than through ~load-path~, which the modules may not join -- this configuration has a module called =org.el=, and a ~load-path~ holding the modules answered Emacs' own Org with that file.  ~maak golden~ reports 8 matched, ~maak lint~ 199, ~maak render~ 33, ~maak keys~ 0 findings, ~maak modules~ 61 modules, and ~maak test~ 400 tests (398 as expected, the two skipped being a C binary without debug information and terraform's absence from this machine); =docs/development.org= has the section (*The golden pages*) and VISION.md no longer lists the item.
+
 ** v1.66.2 (2026-12-29)
 
 *** Changed
