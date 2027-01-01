@@ -46,6 +46,17 @@
 ;; document was parsed with symbol keys, so every lookup missed and the
 ;; page came out empty).
 ;;
+;; Two of the pages are not renderings but readings: the day's agenda
+;; (`C-c n d') over the notes directory in `test/fixtures/notes/', and the
+;; summary Gnus draws of the mailbox in `test/fixtures/mail/'.  They are
+;; the configuration reading files rather than a function turning a string
+;; into one, so they need the two things a fixture of that kind needs: the
+;; notes and the mailbox, and a clock.  What a page says on a day is only
+;; comparable with the page it said last time if both were read on the same
+;; day, so the clock stands at `heks-golden--now' -- 29 December 2026 --
+;; while they are read, and the settings that shape them (`org-todo-keywords',
+;; `gnus-summary-line-format') are the ones the modules give.
+;;
 ;; It exits non-zero when a page has changed, so `maak golden' fails with
 ;; it.
 
@@ -73,17 +84,25 @@
   (expand-file-name "test/golden/" heks-golden--root)
   "The renderings the fixtures are compared with.")
 
-(add-to-list 'load-path (expand-file-name "src/modules" heks-golden--root))
+(defun heks-golden--module (name)
+  "Load the module NAME of this configuration and return its feature.
+
+By its own file name rather than through `load-path', which the modules may
+not join: this configuration has a module called `org.el', and a `load-path'
+that holds the modules would answer Emacs' own Org with a file of settings
+that provides no such feature."
+  (load (expand-file-name (format "src/modules/%s.el" name) heks-golden--root)
+        nil t))
 
 ;; `markdown.el' is the reading of a document, and the renderers are what is
 ;; made of it.
-(load "markdown" nil t)
+(heks-golden--module "markdown")
 
 ;; The renderers themselves.  `openapi.el' asks `render.el' for the
 ;; document it wraps its page in, so it is loaded second.
-(load "render" nil t)
+(heks-golden--module "render")
 ;; And the other reading of the same document: the one that makes a note.
-(load "import" nil t)
+(heks-golden--module "import")
 
 ;; YAML is read by a package -- whichever one the configuration installs --
 ;; so it is looked for where Elpaca leaves it.  A machine without it can
@@ -101,7 +120,7 @@
 ;; `openapi.el' is loaded even when YAML is missing: the JSON fixtures go
 ;; through the same functions, and a page that cannot be rendered at all
 ;; has to fail rather than disappear.
-(load "openapi" nil t)
+(heks-golden--module "openapi")
 
 ;;
 ;; Comparing a rendering with the page it produced last time.
@@ -211,6 +230,181 @@ document rather than the page the preview makes of it."
         (setq drukproef-failed (1+ drukproef-failed))
         (message "  FAIL the YAML and the JSON render differently")
         (message "       %s" (drukproef-diff yaml json))))))
+
+;;
+;; The agenda and the mailbox: the configuration reading files.
+;;
+
+(defconst heks-golden--now (encode-time (list 0 0 10 29 12 2026 nil nil nil))
+  "The moment the agenda and the mailbox are read at: 10:00 on 29 December 2026.
+
+A local time, so that the day the page says it is does not depend on the
+zone the check is run in, and an hour past midnight rather than midnight
+itself, so that an item scheduled for today and one scheduled for
+yesterday are told apart on the page.")
+
+(defun heks-golden--frozen (thunk)
+  "Call THUNK with the clock standing at `heks-golden--now'.
+
+Emacs reads the clock through more than one function.  `current-time' is
+the one Lisp calls; `float-time', `time-since', `time-to-days',
+`time-subtract' and the rest answer with the time of day themselves when
+they are given no time, and it is those the habit graph is drawn from -- it
+is 21 days wide and where today falls in it is the machine's clock, not the
+fixture's.  Standing in front of each of them is what makes the page a page
+about the fixture."
+  (let* ((now heks-golden--now)
+         (answering-with-now
+          (lambda (name)
+            "Return a stand-in for NAME that answers NOW when its time is nil."
+            (let ((original (symbol-function name)))
+              (lambda (&rest args)
+                (apply original (cons (or (car args) now) (cdr args))))))))
+    (cl-letf (((symbol-function 'current-time) (lambda (&rest _) now))
+              ((symbol-function 'float-time)
+               (funcall answering-with-now 'float-time))
+              ((symbol-function 'decode-time)
+               (funcall answering-with-now 'decode-time))
+              ((symbol-function 'time-convert)
+               (funcall answering-with-now 'time-convert))
+              ((symbol-function 'current-time-string)
+               (funcall answering-with-now 'current-time-string))
+              ((symbol-function 'time-to-days)
+               (funcall answering-with-now 'time-to-days))
+              ((symbol-function 'time-add)
+               (funcall answering-with-now 'time-add))
+              ((symbol-function 'time-subtract)
+               (funcall answering-with-now 'time-subtract))
+              ((symbol-function 'time-less-p)
+               (funcall answering-with-now 'time-less-p))
+              ((symbol-function 'time-since)
+               (lambda (then) (time-subtract now then))))
+      (funcall thunk))))
+
+(defun heks-golden--sections (args)
+  "Return the `use-package' keyword ARGS as an alist of (KEYWORD . FORMS)."
+  (let (sections)
+    (while args
+      (if (keywordp (car args))
+          (let ((key (car args))
+                (rest (cdr args))
+                forms)
+            (while (and rest (not (keywordp (car rest))))
+              (push (pop rest) forms))
+            (push (cons key (nreverse forms)) sections)
+            (setq args rest))
+        (setq args (cdr args))))
+    (nreverse sections)))
+
+(defun heks-golden--use-package (name &rest args)
+  "Expand a `use-package' form to the settings and the body it configures.
+
+Only `:custom' and `:config' are of interest here: installing a package and
+binding its keys are what `maak lock' and `maak keys' read the forms for,
+and neither is a page.  `:config' waits for its package, as it does in a
+session, so a machine without the package gets the page the machine with it
+would get, minus whatever the package's own settings add."
+  (let* ((sections (heks-golden--sections args))
+         (custom (cdr (assq :custom sections)))
+         (config (cdr (assq :config sections))))
+    `(progn
+       ,@(cl-loop for (variable value) in custom
+                  collect `(customize-set-variable ',variable ,value))
+       ,@(when config `((with-eval-after-load ',name ,@config))))))
+
+(defun heks-golden--configure (module)
+  "Load the module MODULE, applying the settings its `use-package' forms give.
+
+The renderers above are pure functions and need none of this.  The agenda
+and Gnus are read through settings this configuration makes: which keywords
+a TODO may have, how a summary line is laid out.  Those are `:custom' and
+`:config' forms, and standing in for `use-package' with the part that
+applies them is what makes the page the configuration's page rather than
+the one Emacs would show with the module's code alone."
+  (cl-letf (((symbol-function 'use-package)
+             (cons 'macro #'heks-golden--use-package)))
+    (heks-golden--module module)))
+
+(defun heks-golden--agenda (key)
+  "Return the agenda page the custom command KEY opens.
+
+Read the way `C-c n d' reads it -- `heks/agenda--setup' and then
+`org-agenda' -- because the keys under `C-c n' are the interface, and a
+page that is pinned without them pins something nobody looks at."
+  (heks-golden--frozen
+   (lambda ()
+     (heks/agenda--setup)
+     (org-agenda nil key)
+     (with-current-buffer "*Org Agenda*"
+       (buffer-substring-no-properties (point-min) (point-max))))))
+
+(defun heks-golden--mail-summary ()
+  "Return the summary Gnus draws of the fixture mailbox.
+
+The mailbox is an mbox read by `nndoc' rather than a spool to set up, so
+what Gnus is handed is the file itself; everything Gnus writes -- the
+newsrc, its own directory -- goes into a temporary one that is removed
+afterwards, so that a check leaves nothing behind in the checkout."
+  (require 'gnus)
+  (require 'gnus-sum)
+  (require 'nndoc)
+  (heks-golden--configure "mail")
+  (let* ((state (make-temp-file "heks-golden-gnus-" t))
+         (gnus-home-directory state)
+         (gnus-directory (expand-file-name "news/" state))
+         (gnus-startup-file (expand-file-name ".newsrc" state))
+         (gnus-init-file nil)
+         (gnus-no-server t)
+         (gnus-verbose 0)
+         ;; A machine whose Gnus was killed mid-run keeps an auto-save file
+         ;; and is asked about it, which in a batch Emacs is a prompt
+         ;; nobody can answer.
+         (gnus-always-read-dribble-file t)
+         (gnus-select-method
+          `(nndoc "inbox"
+                  (nndoc-address ,(expand-file-name "mail/inbox.mbox"
+                                                    heks-golden--fixtures))
+                  (nndoc-article-type mbox))))
+    (unwind-protect
+        (progn
+          (make-directory gnus-directory t)
+          (gnus-group-read-ephemeral-group "inbox" gnus-select-method t '(1 . 2))
+          (with-current-buffer
+              (or (cl-find-if (lambda (buffer)
+                                (string-prefix-p "*Summary " (buffer-name buffer)))
+                              (buffer-list))
+                  (error "Gnus drew no summary of the fixture mailbox"))
+            (buffer-substring-no-properties (point-min) (point-max))))
+      (delete-directory state t))))
+
+(message "\n  the day's agenda, over the notes in test/fixtures/notes/")
+(require 'org)
+(require 'org-agenda)
+(require 'org-habit)
+;; The words a date is spelled in are the machine's, so the locale is
+;; pinned as the clock is: the golden file says "29 December 2026" and has
+;; to say it on a machine whose month is not called that.
+(set-locale-environment "C")
+(heks-golden--configure "org")
+(heks-golden--module "heks-emacs")
+(heks-golden--module "notes")
+(heks-golden--module "contacts")
+(heks-golden--module "agenda")
+(setq heks/notes-dir (expand-file-name "notes" heks-golden--fixtures))
+
+(drukproef-compare "notes/ -> agenda-today.txt"
+                   (heks-golden--agenda "d")
+                   (heks-golden--golden-file "agenda-today.txt"))
+
+(message "\n  the month of habits, the same notes")
+(drukproef-compare "notes/ -> agenda-habits.txt"
+                   (heks-golden--agenda "h")
+                   (heks-golden--golden-file "agenda-habits.txt"))
+
+(message "\n  a mailbox, as Gnus summarises it")
+(drukproef-compare "mail/inbox.mbox -> mail-summary.txt"
+                   (heks-golden--mail-summary)
+                   (heks-golden--golden-file "mail-summary.txt"))
 
 ;;
 ;; The verdict.

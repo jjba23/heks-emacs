@@ -1,0 +1,22 @@
+From ada@example.org Tue Dec 29 09:12:00 2026
+From: Ada Lovelace <ada@example.org>
+To: joe@example.org
+Subject: The agenda golden
+Date: Tue, 29 Dec 2026 09:12:00 +0000
+Message-ID: <agenda-golden@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+The day's page is worth pinning.
+
+From grace@example.org Tue Dec 29 10:02:00 2026
+From: Grace Hopper <grace@example.org>
+To: joe@example.org
+Subject: Re: The agenda golden
+Date: Tue, 29 Dec 2026 10:02:11 +0000
+Message-ID: <mail-golden@example.org>
+References: <agenda-golden@example.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Agreed -- and the summary line is part of it.

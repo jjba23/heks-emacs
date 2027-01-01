@@ -1,0 +1,15 @@
+Day-agenda (W53):
+Tuesday    29 December 2026
+  release:    Scheduled:  TODO Cut v1.67.0
+  birthdays:  🎂 Grace Hopper (120)
+  habits:     TODO Read twenty minutes                                             !   
+  habits:     TODO Walk around the block                                    *      !   
+
+===============================================================================
+In progress
+  release:    REVIEWING Read the diff
+
+===============================================================================
+Inbox
+  todo:       TODO Write the release notes
+  todo:       TODO Reply to the maintainer

@@ -1,0 +1,6 @@
+#+title: The release
+
+* TODO Cut v1.67.0
+SCHEDULED: <2026-12-29 Tue>
+DEADLINE: <2026-12-31 Thu>
+* REVIEWING Read the diff

@@ -214,11 +214,15 @@ the modules are loaded from `src' by name, with `use-package' stubbed out."
   (run (list "emacs" "-Q" "--batch" "-l" "test/heks-emacs-ert.el")))
 
 (define (golden)
-  "Check that the renderers still produce the pages they produced last time.
+  "Check that what a person reads is still what they read last time.
 
 The documents in `test/fixtures/' are rendered and compared, line by line,
 with the pages kept in `test/golden/', so that a change in what a preview
-shows arrives as a diff rather than as a page one has to read and judge."
+shows arrives as a diff rather than as a page one has to read and judge.
+Two of the pages are not renderings: the day's agenda over the notes in
+`test/fixtures/notes/' and the summary Gnus draws of the mailbox in
+`test/fixtures/mail/', both read with the clock standing at the day the
+fixtures are written for."
   (run (list "emacs" "-Q" "--batch" "-l" "test/heks-emacs-golden.el")))
 
 (define (golden-update)

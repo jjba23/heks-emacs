@@ -1,0 +1,10 @@
+#+title: Contacts
+
+* Ada Lovelace
+:PROPERTIES:
+:BIRTHDAY: 1815-12-10
+:END:
+* Grace Hopper
+:PROPERTIES:
+:BIRTHDAY: 1906-12-29
+:END:
